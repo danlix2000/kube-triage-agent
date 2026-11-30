@@ -25,6 +25,7 @@ from tests.builders import (
     alert,
     api_error,
     configure_crashloop,
+    crashloop_pod,
     event,
     make_clients,
     minutes_ago,
@@ -186,6 +187,85 @@ def test_gather_evidence_without_pod_or_namespace() -> None:
 
     assert sources(without_pod) == ["namespace_events"]
     assert without_namespace == []
+
+
+@pytest.mark.parametrize(
+    ("standard_alert", "triage_alert"),
+    [
+        ("KubePodCrashLooping", "ContainerCrashLooping"),
+        ("KubeContainerWaiting", "ContainerImagePullFailing"),
+        ("KubePodNotReady", "PodNotReady"),
+    ],
+)
+def test_gather_evidence_treats_kube_prometheus_stack_alerts_like_the_triage_rules(
+    standard_alert: str, triage_alert: str
+) -> None:
+    standard, _, _, _ = make_agent(prometheus=fake_prometheus())
+    triage, _, _, _ = make_agent(prometheus=fake_prometheus())
+
+    standard_sources = sources(state_for(standard, alert(standard_alert))["evidence"])
+    triage_sources = sources(state_for(triage, alert(triage_alert))["evidence"])
+
+    assert standard_sources == triage_sources
+
+
+def test_gather_evidence_for_kube_pod_not_ready_without_a_container_label() -> None:
+    agent, _, _, apps = make_agent()
+    raw_alert = alert("KubePodNotReady")
+    del raw_alert["labels"]["container"]
+
+    evidence = state_for(agent, raw_alert)["evidence"]
+
+    assert sources(evidence) == ["pod_status", "pod_events", "pod_logs", "owner_workload"]
+    apps.list_namespaced_replica_set.assert_not_called()
+
+
+def test_gather_evidence_for_kube_pod_crash_looping_adds_rollout_and_restarts() -> None:
+    prometheus = fake_prometheus()
+    agent, _, _, _ = make_agent(prometheus=prometheus)
+
+    evidence = state_for(agent, alert("KubePodCrashLooping", reason="CrashLoopBackOff"))["evidence"]
+
+    assert sources(evidence) == [
+        "pod_status",
+        "pod_events",
+        "pod_logs",
+        "owner_workload",
+        "rollout_history",
+        "container_restarts",
+    ]
+    prometheus.container_memory.assert_not_called()
+
+
+def test_gather_evidence_for_any_other_alert_with_a_pod_investigates_pod_and_workload() -> None:
+    agent, _, _, _ = make_agent()
+
+    evidence = state_for(agent, alert("CPUThrottlingHigh", severity="info"))["evidence"]
+
+    assert sources(evidence) == [
+        "pod_status",
+        "pod_events",
+        "pod_logs",
+        "owner_workload",
+        "rollout_history",
+    ]
+
+
+def test_gather_evidence_for_a_pending_pod_adds_namespace_events() -> None:
+    agent, _, core, _ = make_agent()
+    pending = crashloop_pod()
+    assert pending.status is not None
+    pending.status.phase = "Pending"
+    pending.status.container_statuses = None
+    core.read_namespaced_pod.return_value = pending
+
+    evidence = state_for(agent, alert("KubePodNotReady"))["evidence"]
+
+    assert sources(evidence)[-1] == "namespace_events"
+    assert "rollout_history" not in sources(evidence)
+    calls = core.list_namespaced_event.call_args_list
+    selectors = [call.kwargs["field_selector"] for call in calls]
+    assert "type=Warning" in selectors
 
 
 def test_gather_evidence_redacts_tool_output() -> None:

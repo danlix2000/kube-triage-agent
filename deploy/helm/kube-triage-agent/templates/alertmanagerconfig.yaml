@@ -1,0 +1,43 @@
+{{- if .Values.alertmanagerConfig.enabled }}
+{{- if not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1alpha1/AlertmanagerConfig") }}
+{{- fail "alertmanagerConfig.enabled is true, but the cluster has no AlertmanagerConfig resource type. Install the Prometheus Operator, or set alertmanagerConfig.enabled=false." }}
+{{- end }}
+{{- $config := .Values.alertmanagerConfig }}
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: {{ include "kube-triage-agent.fullname" . }}
+  namespace: {{ default .Release.Namespace $config.namespace }}
+  labels:
+    {{- include "kube-triage-agent.labels" . | nindent 4 }}
+    {{- with $config.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  route:
+    receiver: kube-triage-agent
+    groupBy:
+      {{- toYaml $config.groupBy | nindent 6 }}
+    groupWait: {{ $config.groupWait }}
+    groupInterval: {{ $config.groupInterval }}
+    repeatInterval: {{ $config.repeatInterval }}
+    matchers:
+      {{- range $config.matchers }}
+      - name: {{ .name | quote }}
+        value: {{ .value | quote }}
+        matchType: {{ default "=" .matchType | quote }}
+      {{- end }}
+  receivers:
+    - name: kube-triage-agent
+      webhookConfigs:
+        - url: {{ include "kube-triage-agent.webhookUrl" . }}
+          sendResolved: true
+          {{- with $config.bearerTokenSecret.name }}
+          httpConfig:
+            authorization:
+              type: Bearer
+              credentials:
+                name: {{ . }}
+                key: {{ $config.bearerTokenSecret.key }}
+          {{- end }}
+{{- end }}

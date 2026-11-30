@@ -79,3 +79,22 @@ Helm reads numbers as floats and would print large ones in exponent notation.
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Label matchers of a PromQL selector, joined with commas. Empty entries are left out, so
+that an empty prometheusRule.namespaceMatcher leaves a valid selector.
+*/}}
+{{- define "kube-triage-agent.matchers" -}}
+{{- $parts := list }}
+{{- range . }}
+{{- if . }}
+{{- $parts = append $parts . }}
+{{- end }}
+{{- end }}
+{{- join ", " $parts }}
+{{- end }}
+
+{{/* URL of the webhook of the agent, as Alertmanager reaches it inside the cluster. */}}
+{{- define "kube-triage-agent.webhookUrl" -}}
+{{- printf "http://%s.%s.svc:%v/webhook/alertmanager" (include "kube-triage-agent.fullname" .) .Release.Namespace .Values.service.port }}
+{{- end }}

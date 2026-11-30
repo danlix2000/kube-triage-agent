@@ -100,8 +100,9 @@ This run was started with `kube-triage investigate`, so no alert supplied a seve
 | **A: local and free** | kind on your machine | Ollama with `qwen3:8b` | Free | Automatically, from Alertmanager | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md) |
 | **B: local cluster with Bedrock** | kind on your machine | Claude Haiku 4.5 on Amazon Bedrock, called from your machine | About USD 0.01 to 0.02 per investigation | From your terminal, with `kube-triage investigate` or a test alert | [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md) |
 | **C: Amazon EKS with Bedrock** | EKS with two Spot nodes, created by Terraform | Claude Haiku 4.5 on Amazon Bedrock, through EKS Pod Identity | About USD 0.20 per hour, plus USD 0.01 to 0.02 per investigation | Automatically, from Alertmanager | [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md) |
+| **D: your existing cluster** | Any cluster with Prometheus, kube-state-metrics, and Alertmanager, such as one with the kube-prometheus-stack | Bedrock through EKS Pod Identity, the Anthropic API, or your Ollama endpoint | The cost of the model only | Automatically, from Alertmanager, for the triage rules of the chart or the standard alerts of the kube-prometheus-stack | [docs/existing-cluster.md](docs/existing-cluster.md) |
 
-Start with Path A if you are new to the project. Each guide lists its prerequisites, its cost, every command with the output to expect, how to verify the result, the teardown, and the common errors.
+Start with Path A if you are new to the project, and use Path D to run the agent on a cluster that you already operate. Each guide lists its prerequisites, its cost, every command with the output to expect, how to verify the result, the teardown, and the common errors.
 
 ## Quick start
 
@@ -231,6 +232,7 @@ On the kind cluster, `make scenarios` lists them, `make scenario NAME=<name>` ap
 | kind with Ollama | `qwen3:8b` and `qwen3:4b-instruct` | Automatically, from Alertmanager to the agent in the cluster | kind 0.33.0, Kubernetes 1.37, Ollama 0.40, Docker Engine 29 on Linux |
 | kind with Bedrock through the CLI | Claude Haiku 4.5 through `us.anthropic.claude-haiku-4-5-20251001-v1:0` | `kube-triage investigate` on your machine | kind 0.33.0, Kubernetes 1.37, AWS CLI 2.34 |
 | Amazon EKS with Bedrock | Claude Haiku 4.5 through EKS Pod Identity | Automatically, from Alertmanager to the agent in the cluster | EKS 1.37, Terraform 1.14, AWS provider 6 |
+| An existing cluster with the kube-prometheus-stack, installed with Path D | `qwen3:4b-instruct` on an existing Ollama endpoint | Automatically, from the PrometheusRule and the AlertmanagerConfig of the chart | kind 0.33.0, Kubernetes 1.37, kube-prometheus-stack 94.2.1, Prometheus Operator 0.95 |
 
 On a laptop CPU without a GPU, use `qwen3:4b-instruct` with time limits of 900 seconds, as the [Quick start](#quick-start) shows. The end-to-end workflow in CI creates a kind cluster on every pull request, deploys the agent with the `fake` provider, applies the crashloop scenario, and waits for the completed investigation.
 
@@ -239,7 +241,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct` with time limits of 900 s
 | Page | Content |
 | --- | --- |
 | [docs/prerequisites.md](docs/prerequisites.md) | Install commands for every tool on Linux and macOS |
-| [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md), [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md), [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md) | The three guides |
+| [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md), [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md), [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md), [docs/existing-cluster.md](docs/existing-cluster.md) | The four guides |
 | [docs/notifications.md](docs/notifications.md) | Slack setup, the message format, and deduplication |
 | [docs/llm-providers.md](docs/llm-providers.md) | Providers, models, prices, and the complete Amazon Bedrock setup |
 | [docs/architecture.md](docs/architecture.md) | Components, the sequence of an investigation, data flow, and failure handling |
@@ -258,6 +260,7 @@ deploy/helm/             the Helm chart
 deploy/kind/             the kind cluster and the agent values for it
 deploy/monitoring/       the kube-prometheus-stack values and the demo alert rules
 deploy/aws/terraform/    the EKS deployment
+examples/                example values for installing into an existing cluster
 scripts/                 the logic behind the make targets
 ```
 

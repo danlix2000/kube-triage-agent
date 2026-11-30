@@ -2,18 +2,18 @@
 
 This page has the install commands for every tool that the guides use, for Linux and macOS. Each guide lists the tools it needs and links to the sections below. Install only those.
 
-| Tool | Path A | Path B | Path C | Minimum version |
-| --- | --- | --- | --- | --- |
-| [Git and GNU Make](#git-and-gnu-make) | yes | yes | yes | any |
-| [Docker](#docker) | yes | yes | yes | any current release |
-| [kind](#kind) | yes | yes | | 0.33.0 |
-| [kubectl](#kubectl) | yes | yes | yes | 1.35 |
-| [Helm](#helm) | yes | yes | yes | 3.8 |
-| [uv](#uv) | yes | yes | | any current release |
-| [Ollama](#ollama) | yes | | | any current release |
-| [socat](#socat) | Linux only | | | any |
-| [AWS CLI v2](#aws-cli-v2) | | yes | yes | 2.27.42 |
-| [Terraform](#terraform) | | | yes | 1.10 |
+| Tool | Path A | Path B | Path C | Path D | Minimum version |
+| --- | --- | --- | --- | --- | --- |
+| [Git and GNU Make](#git-and-gnu-make) | yes | yes | yes | yes | any |
+| [Docker](#docker) | yes | yes | yes | to build the image | any current release |
+| [kind](#kind) | yes | yes | | | 0.33.0 |
+| [kubectl](#kubectl) | yes | yes | yes | yes | 1.36 |
+| [Helm](#helm) | yes | yes | yes | yes | 3.8 |
+| [uv](#uv) | yes | yes | | | any current release |
+| [Ollama](#ollama) | yes | | | | any current release |
+| [socat](#socat) | Linux only | | | | any |
+| [AWS CLI v2](#aws-cli-v2) | | yes | yes | for Bedrock | 2.27.42 |
+| [Terraform](#terraform) | | | yes | | 1.10 |
 
 The Linux commands work on any distribution unless a section names one. The macOS commands use [Homebrew](https://brew.sh). Install it first if `brew --version` fails:
 

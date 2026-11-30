@@ -1,10 +1,26 @@
 kube-triage-agent {{ .Chart.AppVersion }} is installed in the {{ .Release.Namespace }} namespace.
 
-Point the Alertmanager webhook receiver at:
-  http://{{ include "kube-triage-agent.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/webhook/alertmanager
-
 Follow the reports and logs of the agent:
   kubectl --namespace {{ .Release.Namespace }} logs --follow deployment/{{ include "kube-triage-agent.fullname" . }}
+{{- if .Values.alertmanagerConfig.enabled }}
+
+The AlertmanagerConfig {{ default .Release.Namespace .Values.alertmanagerConfig.namespace }}/{{ include "kube-triage-agent.fullname" . }} routes the triage alerts to:
+  {{ include "kube-triage-agent.webhookUrl" . }}
+The Alertmanager must select it with its alertmanagerConfigSelector and
+alertmanagerConfigNamespaceSelector. Outside the namespace of the Alertmanager, the
+operator limits the route by default to alerts from the namespace of the AlertmanagerConfig.
+docs/existing-cluster.md shows how to check the generated route.
+{{- else }}
+
+Point the Alertmanager webhook receiver at:
+  {{ include "kube-triage-agent.webhookUrl" . }}
+{{- end }}
+{{- if .Values.prometheusRule.enabled }}
+
+The PrometheusRule {{ .Release.Namespace }}/{{ include "kube-triage-agent.fullname" . }} adds the triage alert rules. The
+Prometheus must select it with its ruleSelector, which for the kube-prometheus-stack
+usually means the label release set to the name of that release.
+{{- end }}
 {{- if not .Values.existingSecret }}
 
 No Secret is referenced, so the webhook accepts requests without a token. Set

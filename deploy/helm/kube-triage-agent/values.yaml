@@ -80,7 +80,59 @@ serviceMonitor:
   enabled: true
   interval: 30s
   scrapeTimeout: 10s
+  # The Prometheus of the kube-prometheus-stack selects only ServiceMonitors labeled with
+  # its release name by default, for example release: kube-prometheus-stack.
   labels: {}
+
+# Create a PrometheusRule with the triage alert rules, labeled triage=enabled. Off by
+# default, because the demo applies its own rules with shorter durations.
+# docs/existing-cluster.md describes the rules.
+prometheusRule:
+  enabled: false
+  # The Prometheus of the kube-prometheus-stack selects only rules labeled with its
+  # release name by default, for example release: kube-prometheus-stack.
+  labels: {}
+  # PromQL label matcher that limits the namespaces whose containers the rules watch, for
+  # example namespace=~"payments|orders". Empty watches every namespace.
+  namespaceMatcher: 'namespace!~"kube-system"'
+  # How long each condition must hold before its alert fires. Longer durations ignore
+  # short disruptions such as rollouts and slow image pulls.
+  for:
+    crashLooping: 5m
+    oomKilled: 2m
+    imagePullFailing: 10m
+    podNotReady: 15m
+
+# Create an AlertmanagerConfig that routes the triage alerts to the agent, for clusters
+# that run the Prometheus Operator. Off by default, because the demo configures the route
+# in the values of the kube-prometheus-stack. The Alertmanager must select this object with
+# its alertmanagerConfigSelector and alertmanagerConfigNamespaceSelector. Outside the
+# namespace of the Alertmanager, the operator limits the route by default to alerts from the
+# namespace of this object, as docs/existing-cluster.md explains.
+alertmanagerConfig:
+  enabled: false
+  # Namespace of the AlertmanagerConfig. Empty uses the release namespace. Use the
+  # namespace of the Alertmanager to route alerts from every namespace.
+  namespace: ""
+  # Labels that the alertmanagerConfigSelector of the Alertmanager matches.
+  labels: {}
+  # Alerts that the route sends to the agent. All matchers must match.
+  matchers:
+    - name: triage
+      value: enabled
+      matchType: "="
+  groupBy:
+    - alertname
+    - namespace
+    - pod
+  groupWait: 10s
+  groupInterval: 1m
+  repeatInterval: 1h
+  # Secret in the namespace of the AlertmanagerConfig with the token that the webhook
+  # requires when WEBHOOK_TOKEN is set. Empty sends no token.
+  bearerTokenSecret:
+    name: ""
+    key: token
 
 networkPolicy:
   enabled: false

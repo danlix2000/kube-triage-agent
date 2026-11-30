@@ -163,11 +163,14 @@ Calls the relevant tools without the model, so that even a weak model receives t
 
 | Alert or symptom | Additional evidence |
 | --- | --- |
-| `ContainerCrashLooping`, `ContainerImagePullFailing`, an image pull failure, or an unknown alert | Owner workload and rollout history of its Deployment |
+| `ContainerCrashLooping` or `KubePodCrashLooping`, `ContainerImagePullFailing` or `KubeContainerWaiting`, an image pull failure, or any other alert with a pod | Owner workload and rollout history of its Deployment |
 | `ContainerOOMKilled` or an `OOMKilled` termination | Owner workload, node conditions, and container memory from Prometheus |
 | A container that has restarted | Container restart rate from Prometheus |
-| `PodNotReady` | Owner workload |
+| `PodNotReady` or `KubePodNotReady` | Owner workload |
+| A pod in the `Pending` phase | Warning events of the namespace, which record scheduling, volume, and quota problems |
 | An alert without a pod | Warning events of the namespace |
+
+The `Kube` alerts are the standard pod alerts of the kube-prometheus-stack, so they get the same evidence as the matching triage rules of this project.
 
 ### investigate
 

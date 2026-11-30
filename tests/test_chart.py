@@ -11,10 +11,20 @@ from typing import Any
 import pytest
 import yaml
 
-CHART = Path(__file__).resolve().parent.parent / "deploy" / "helm" / "kube-triage-agent"
-KIND_VALUES = CHART.parent.parent / "kind" / "agent-values.yaml"
+from kube_triage_agent.agent.gather import KNOWN_ALERTS
+
+REPO = Path(__file__).resolve().parent.parent
+CHART = REPO / "deploy" / "helm" / "kube-triage-agent"
+KIND_VALUES = REPO / "deploy" / "kind" / "agent-values.yaml"
 AWS_VALUES = CHART / "values-aws.yaml"
-SERVICE_MONITOR_API = "monitoring.coreos.com/v1/ServiceMonitor"
+EXISTING_CLUSTER_VALUES = REPO / "examples" / "values-existing-cluster.yaml"
+DEMO_RULES = REPO / "deploy" / "monitoring" / "alert-rules.yaml"
+# The resource types of the Prometheus Operator that the chart can create.
+OPERATOR_APIS = (
+    "monitoring.coreos.com/v1/ServiceMonitor",
+    "monitoring.coreos.com/v1/PrometheusRule",
+    "monitoring.coreos.com/v1alpha1/AlertmanagerConfig",
+)
 READ_VERBS = ["get", "list", "watch"]
 
 pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
@@ -23,7 +33,8 @@ pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is no
 def helm_template(*args: str, monitor_api: bool = True) -> subprocess.CompletedProcess[str]:
     command = ["helm", "template", "kube-triage-agent", str(CHART), "--namespace", "kube-triage"]
     if monitor_api:
-        command += ["--api-versions", SERVICE_MONITOR_API]
+        for api in OPERATOR_APIS:
+            command += ["--api-versions", api]
     return subprocess.run([*command, *args], capture_output=True, text=True, check=False)
 
 
@@ -202,3 +213,187 @@ def test_aws_values_use_bedrock_without_keys_or_load_balancers() -> None:
     pod = manifests["Deployment"]["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == manifests["ServiceAccount"]["metadata"]["name"]
     assert manifests["ServiceAccount"]["metadata"]["name"] == "kube-triage-agent"
+
+
+def rules_by_alert(manifests: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    groups = manifests["PrometheusRule"]["spec"]["groups"]
+    assert [group["name"] for group in groups] == ["kube-triage-agent"]
+    return {rule["alert"]: rule for rule in groups[0]["rules"]}
+
+
+def normalized(expr: str) -> str:
+    return " ".join(expr.split())
+
+
+def write_values(tmp_path: Path, text: str) -> str:
+    path = tmp_path / "values.yaml"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_prometheus_rule_has_production_durations_and_routes_to_the_agent() -> None:
+    rules = rules_by_alert(render("--set", "prometheusRule.enabled=true"))
+
+    assert {name: rule["for"] for name, rule in rules.items()} == {
+        "ContainerCrashLooping": "5m",
+        "ContainerOOMKilled": "2m",
+        "ContainerImagePullFailing": "10m",
+        "PodNotReady": "15m",
+    }
+    assert set(rules) <= KNOWN_ALERTS
+    for rule in rules.values():
+        assert rule["labels"]["triage"] == "enabled"
+        assert "{{ $labels.namespace }}/{{ $labels.pod }}" in rule["annotations"]["summary"]
+    crash_loop = normalized(rules["ContainerCrashLooping"]["expr"])
+    assert 'kube_pod_container_status_restarts_total{namespace!~"kube-system"}[10m]' in crash_loop
+    assert 'waiting_reason{namespace!~"kube-system", reason="CrashLoopBackOff"}' in crash_loop
+    assert "more than 10m" in rules["ContainerImagePullFailing"]["annotations"]["description"]
+
+
+def test_prometheus_rule_expressions_match_the_demo_rules(tmp_path: Path) -> None:
+    demo = yaml.safe_load(DEMO_RULES.read_text(encoding="utf-8"))
+    demo_rules = {rule["alert"]: rule for rule in demo["spec"]["groups"][0]["rules"]}
+    values = write_values(
+        tmp_path,
+        """
+prometheusRule:
+  enabled: true
+  namespaceMatcher: 'namespace!~"kube-system|monitoring"'
+  for:
+    crashLooping: 1m
+    oomKilled: 1m
+    imagePullFailing: 1m
+    podNotReady: 1m
+""",
+    )
+
+    rules = rules_by_alert(render("--values", values))
+
+    assert list(rules) == list(demo_rules)
+    for name, rule in rules.items():
+        assert normalized(rule["expr"]) == normalized(demo_rules[name]["expr"])
+        assert rule["for"] == demo_rules[name]["for"]
+        assert rule["labels"] == demo_rules[name]["labels"]
+
+
+def test_prometheus_rule_without_a_namespace_matcher_keeps_valid_selectors() -> None:
+    rules = rules_by_alert(
+        render("--set", "prometheusRule.enabled=true", "--set", "prometheusRule.namespaceMatcher=")
+    )
+
+    expressions = [normalized(rule["expr"]) for rule in rules.values()]
+    assert all("{," not in expr and ", }" not in expr for expr in expressions)
+    assert all("namespace!~" not in expr for expr in expressions)
+    assert 'waiting_reason{reason="CrashLoopBackOff"}' in expressions[0]
+    assert "kube_pod_container_status_restarts_total{}[10m]" in expressions[0]
+
+
+def test_prometheus_rule_carries_the_labels_that_the_rule_selector_needs() -> None:
+    manifests = render(
+        "--set",
+        "prometheusRule.enabled=true",
+        "--set",
+        "prometheusRule.labels.release=kube-prometheus-stack",
+        "--set",
+        "prometheusRule.for.crashLooping=15m",
+    )
+
+    assert manifests["PrometheusRule"]["metadata"]["labels"]["release"] == "kube-prometheus-stack"
+    assert rules_by_alert(manifests)["ContainerCrashLooping"]["for"] == "15m"
+
+
+def test_alertmanager_config_routes_triage_alerts_to_the_service_of_the_agent() -> None:
+    manifests = render("--set", "alertmanagerConfig.enabled=true")
+
+    config = manifests["AlertmanagerConfig"]
+    assert config["metadata"]["namespace"] == "kube-triage"
+    route = config["spec"]["route"]
+    assert route["receiver"] == "kube-triage-agent"
+    assert route["matchers"] == [{"name": "triage", "value": "enabled", "matchType": "="}]
+    assert route["groupBy"] == ["alertname", "namespace", "pod"]
+    assert (route["groupWait"], route["groupInterval"], route["repeatInterval"]) == (
+        "10s",
+        "1m",
+        "1h",
+    )
+    webhook = config["spec"]["receivers"][0]["webhookConfigs"][0]
+    assert webhook == {
+        "url": "http://kube-triage-agent.kube-triage.svc:8080/webhook/alertmanager",
+        "sendResolved": True,
+    }
+
+
+def test_alertmanager_config_namespace_labels_matchers_and_token(tmp_path: Path) -> None:
+    values = write_values(
+        tmp_path,
+        """
+alertmanagerConfig:
+  enabled: true
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+  matchers:
+    - name: triage
+      value: enabled
+    - name: namespace
+      value: payments|orders
+      matchType: "=~"
+  bearerTokenSecret:
+    name: kube-triage-webhook
+""",
+    )
+
+    config = render("--values", values)["AlertmanagerConfig"]
+
+    assert config["metadata"]["namespace"] == "monitoring"
+    assert config["metadata"]["labels"]["release"] == "kube-prometheus-stack"
+    assert config["spec"]["route"]["matchers"][1] == {
+        "name": "namespace",
+        "value": "payments|orders",
+        "matchType": "=~",
+    }
+    webhook = config["spec"]["receivers"][0]["webhookConfigs"][0]
+    assert webhook["httpConfig"]["authorization"] == {
+        "type": "Bearer",
+        "credentials": {"name": "kube-triage-webhook", "key": "token"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("setting", "resource"),
+    [
+        ("prometheusRule.enabled=true", "PrometheusRule"),
+        ("alertmanagerConfig.enabled=true", "AlertmanagerConfig"),
+    ],
+)
+def test_operator_resources_require_their_resource_types(setting: str, resource: str) -> None:
+    result = helm_template(
+        "--set", setting, "--set", "serviceMonitor.enabled=false", monitor_api=False
+    )
+
+    assert result.returncode != 0
+    assert f"no {resource} resource type" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "prometheusRule.for.crashLooping=five minutes",
+        "alertmanagerConfig.repeatInterval=1 hour",
+        "alertmanagerConfig.matchers[0].matchType===",
+        "prometheusRule.severity=critical",
+    ],
+)
+def test_the_values_schema_rejects_invalid_rule_and_route_settings(setting: str) -> None:
+    result = helm_template("--set-string", setting)
+
+    assert result.returncode != 0
+
+
+def test_example_values_for_an_existing_cluster_render_every_operator_resource() -> None:
+    manifests = render("--values", str(EXISTING_CLUSTER_VALUES))
+
+    assert {"ServiceMonitor", "PrometheusRule", "AlertmanagerConfig"} <= set(manifests)
+    for kind in ("ServiceMonitor", "PrometheusRule", "AlertmanagerConfig"):
+        assert manifests[kind]["metadata"]["labels"]["release"] == "kube-prometheus-stack"
+    assert manifests["AlertmanagerConfig"]["metadata"]["namespace"] == "monitoring"

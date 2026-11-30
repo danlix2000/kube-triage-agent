@@ -148,6 +148,49 @@ Bedrock errors appear in the `Errors:` line at the end of a report that says `Ge
 | `ThrottlingException` or `Too many tokens` | [The tokens-per-minute quota is zero](llm-providers.md#the-tokens-per-minute-quota-is-zero) |
 | `Token has expired`, `Unable to locate credentials`, or `NoCredentialsError` on your machine | [AWS credentials](llm-providers.md#aws-credentials). Export `AWS_PROFILE` and run `aws sso login`. |
 
+## Existing cluster
+
+### Helm cannot create the ClusterRole
+
+`helm upgrade --install` fails with `clusterroles.rbac.authorization.k8s.io is forbidden` or `clusterrolebindings.rbac.authorization.k8s.io is forbidden`. Your identity may not manage cluster-wide RBAC. Install the chart with an identity that has cluster-admin rights, or ask a cluster administrator to run the installation. `kubectl auth can-i create clusterroles --all-namespaces` prints `yes` for an identity that can.
+
+### The agent pod cannot pull its image
+
+The agent pod shows `ImagePullBackOff` or `ErrImagePull`. `kubectl --namespace kube-triage describe pod --selector app.kubernetes.io/name=kube-triage-agent` shows the image and the error in its events.
+
+- **`not found` or `unauthorized` for `ghcr.io/danlix2000/kube-triage-agent`.** No release with that version is published yet. Build the image and push it to your own registry, as [Image options](existing-cluster.md#image-options) shows.
+- **`unauthorized` for your own registry.** Create a pull secret and list it in `imagePullSecrets`.
+- **`no match for platform`.** The image was built for another architecture. Build it again with the `AGENT_PLATFORM` of your nodes.
+
+### Prometheus does not load the rules or scrape the agent
+
+The rule group `kube-triage-agent` does not appear at <http://localhost:9090/alerts>, or the agent is missing from the targets. The rule selector or the ServiceMonitor selector of the Prometheus does not match the labels of the chart. Show the selectors:
+
+```sh
+kubectl get prometheus --all-namespaces --output jsonpath='{range .items[*]}{.metadata.name}: ruleSelector={.spec.ruleSelector} ruleNamespaceSelector={.spec.ruleNamespaceSelector} serviceMonitorSelector={.spec.serviceMonitorSelector}{"\n"}{end}'
+```
+
+Set the labels of `matchLabels` in `prometheusRule.labels` and `serviceMonitor.labels`, usually `release: kube-prometheus-stack`, and upgrade the release. A missing `ruleNamespaceSelector` selects rules only from the namespace of the Prometheus. Widen it in the values of the kube-prometheus-stack, or install the agent into that namespace.
+
+### Alertmanager does not route alerts to the agent
+
+The triage alerts fire in Prometheus, but the agent never logs `Alert queued for investigation`. Check that Alertmanager generated the receiver of the AlertmanagerConfig, with a port-forward to `service/alertmanager-operated` on port 9093:
+
+```sh
+curl --silent http://localhost:9093/api/v2/status | grep -o 'kube-triage-agent/kube-triage-agent' | head -n 1
+```
+
+- **No output.** The Alertmanager does not select the AlertmanagerConfig. Compare its `alertmanagerConfigSelector` and `alertmanagerConfigNamespaceSelector` with the labels and the namespace of the AlertmanagerConfig, as [Compatibility](existing-cluster.md#kube-prometheus-stack) shows. The logs of the operator name AlertmanagerConfig objects that it rejected: `kubectl --namespace monitoring logs deployment/kube-prometheus-stack-operator | grep -i alertmanagerconfig`.
+- **The receiver exists.** The matcher strategy of the operator can limit the route to the namespace of the AlertmanagerConfig. Open <http://localhost:9093/#/status> and find the route with the receiver `monitoring/kube-triage-agent/kube-triage-agent`. A matcher such as `namespace="monitoring"` next to `triage="enabled"` means that only alerts from that namespace match. Set the strategy as [Compatibility](existing-cluster.md#kube-prometheus-stack) describes.
+
+### The agent on an existing EKS cluster has no AWS credentials
+
+The report shows `NoCredentialsError`, `Unable to locate credentials`, or `AccessDeniedException` from Bedrock.
+
+- Check that the EKS Pod Identity Agent add-on is `ACTIVE` and that the association exists for the `kube-triage-agent` service account in the `kube-triage` namespace: `aws eks list-pod-identity-associations --region YOUR_CLUSTER_REGION --cluster-name YOUR_CLUSTER_NAME`.
+- Restart the agent, because a pod receives credentials only when it starts: `kubectl --namespace kube-triage rollout restart deployment/kube-triage-agent`.
+- For `AccessDeniedException`, check that the policy of the role names the region and the inference profile of `llm.region` and `llm.model`, and work through [the access checks](llm-providers.md#accessdeniedexception-model-is-not-available-for-this-account).
+
 ## Amazon EKS
 
 ### kubectl times out against EKS

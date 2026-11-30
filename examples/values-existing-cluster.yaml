@@ -1,0 +1,97 @@
+# Example values for installing kube-triage-agent into an existing cluster that runs the
+# kube-prometheus-stack, released as kube-prometheus-stack in the monitoring namespace.
+# docs/existing-cluster.md explains each group. Copy the file and adjust the values that
+# its comments name. Keys that are left out keep the defaults of the chart, which
+# deploy/helm/kube-triage-agent/values.yaml lists.
+
+image:
+  # The published image. To run your own build, set your registry and tag here.
+  repository: ghcr.io/danlix2000/kube-triage-agent
+  # Empty uses the app version of the chart, which matches the published release.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Pull secrets for a private registry, for example [{name: registry-credentials}].
+imagePullSecrets: []
+
+# Keep a single replica. The deduplication state lives in the memory of the pod.
+replicaCount: 1
+
+# Secret in the kube-triage namespace whose keys become environment variables, such as
+# SLACK_WEBHOOK_URL, WEBHOOK_TOKEN, or ANTHROPIC_API_KEY. Empty references no Secret.
+existingSecret: ""
+
+config:
+  # The operator creates the prometheus-operated Service for every Prometheus it runs.
+  # Change the namespace if your Prometheus runs elsewhere.
+  prometheusUrl: http://prometheus-operated.monitoring.svc:9090
+  # Add slack, as in console,slack, after creating the Secret of docs/notifications.md.
+  notifiers: console
+  # Minutes during which an alert with the same fingerprint is not investigated again.
+  dedupCooldownMinutes: 30
+  # Investigations that run at the same time. Raise it for hosted models.
+  maxConcurrentInvestigations: 2
+  agentMaxIterations: 5
+  agentTimeoutSeconds: 300
+
+# Claude Haiku 4.5 on Amazon Bedrock, with credentials from EKS Pod Identity. For the
+# Anthropic API, set provider to anthropic, region and model to empty strings, and put
+# ANTHROPIC_API_KEY into existingSecret. For an existing Ollama endpoint, set provider to
+# ollama, model to a model that calls tools such as qwen3:4b-instruct, region to an empty
+# string, and baseUrl to the URL of the endpoint.
+llm:
+  provider: bedrock
+  # The region of the cluster. The prefix of the inference profile must match it.
+  region: us-east-1
+  model: us.anthropic.claude-haiku-4-5-20251001-v1:0
+  baseUrl: ""
+  timeoutSeconds: 300
+
+# The Prometheus of the kube-prometheus-stack selects ServiceMonitors and rules by the
+# release label. Change kube-prometheus-stack to the name of your release.
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack
+
+prometheusRule:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack
+  # Containers in kube-system are not investigated. To watch only some namespaces, use a
+  # matcher such as namespace=~"payments|orders".
+  namespaceMatcher: 'namespace!~"kube-system"'
+  for:
+    crashLooping: 5m
+    oomKilled: 2m
+    imagePullFailing: 10m
+    podNotReady: 15m
+
+# The AlertmanagerConfig lives in the namespace of the Alertmanager, so that the operator
+# lets its route match alerts from every namespace, as docs/existing-cluster.md explains.
+# The label matches an alertmanagerConfigSelector that selects by release.
+alertmanagerConfig:
+  enabled: true
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+  matchers:
+    - name: triage
+      value: enabled
+      matchType: "="
+  groupBy:
+    - alertname
+    - namespace
+    - pod
+  groupWait: 10s
+  groupInterval: 1m
+  # How often Alertmanager sends an alert that keeps firing again.
+  repeatInterval: 4h
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

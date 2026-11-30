@@ -19,9 +19,15 @@ from kube_triage_agent.k8s import (
 from kube_triage_agent.k8s.models import OwnerWorkload, PodStatus
 from kube_triage_agent.results import ErrorKind, ToolError
 
-ROLLOUT_ALERTS = frozenset({"ContainerCrashLooping", "ContainerImagePullFailing"})
+# Each family holds the alert of the triage rules of this project and the matching alert of
+# the kube-prometheus-stack, so that both get the same evidence. Any other alert with a
+# namespace and a pod label gets the generic pod and workload investigation.
+CRASH_LOOP_ALERTS = frozenset({"ContainerCrashLooping", "KubePodCrashLooping"})
+WAITING_ALERTS = frozenset({"ContainerImagePullFailing", "KubeContainerWaiting"})
 MEMORY_ALERTS = frozenset({"ContainerOOMKilled"})
-KNOWN_ALERTS = ROLLOUT_ALERTS | MEMORY_ALERTS | {"PodNotReady"}
+NOT_READY_ALERTS = frozenset({"PodNotReady", "KubePodNotReady"})
+ROLLOUT_ALERTS = CRASH_LOOP_ALERTS | WAITING_ALERTS
+KNOWN_ALERTS = ROLLOUT_ALERTS | MEMORY_ALERTS | NOT_READY_ALERTS
 IMAGE_PULL_REASONS = frozenset({"ErrImagePull", "ImagePullBackOff", "InvalidImageName"})
 _MISSING_PREVIOUS = frozenset({ErrorKind.NOT_FOUND, ErrorKind.INVALID_REQUEST})
 
@@ -39,6 +45,8 @@ def _symptoms(status: PodStatus) -> set[str]:
             found.add("image_pull")
         if container.restart_count > 0:
             found.add("restarts")
+    if status.phase == "Pending":
+        found.add("pending")
     return found
 
 
@@ -153,6 +161,17 @@ def gather_evidence(context: ToolContext) -> list[EvidenceRecord]:
                     context.prometheus.container_memory(namespace, pod),
                 )
             )
+
+    # The causes of a pending pod, such as a volume that cannot be provisioned or a quota
+    # that is exhausted, are often recorded as events on other objects in the namespace.
+    if "pending" in symptoms:
+        records.append(
+            context.record(
+                "namespace_events",
+                "Warning events in the namespace",
+                get_namespace_events(clients, namespace, warnings_only=True),
+            )
+        )
 
     if context.prometheus is not None and "restarts" in symptoms:
         records.append(

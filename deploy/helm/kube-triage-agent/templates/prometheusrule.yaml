@@ -1,0 +1,90 @@
+{{- if .Values.prometheusRule.enabled }}
+{{- if not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PrometheusRule") }}
+{{- fail "prometheusRule.enabled is true, but the cluster has no PrometheusRule resource type. Install the Prometheus Operator, or set prometheusRule.enabled=false." }}
+{{- end }}
+{{- $ns := .Values.prometheusRule.namespaceMatcher }}
+{{- $for := .Values.prometheusRule.for }}
+{{/*
+The expressions match deploy/monitoring/alert-rules.yaml of the demo, and a test keeps
+them in sync. Only the namespace matcher and the durations differ.
+*/}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "kube-triage-agent.fullname" . }}
+  labels:
+    {{- include "kube-triage-agent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: alert-rules
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: kube-triage-agent
+      rules:
+        - alert: ContainerCrashLooping
+          expr: |
+            max by (namespace, pod, container) (
+              (
+                increase(kube_pod_container_status_restarts_total{ {{- include "kube-triage-agent.matchers" (list $ns) -}} }[10m]) > 0
+                and on (namespace, pod, container)
+                kube_pod_container_status_running == 0
+              )
+              or
+              max_over_time(kube_pod_container_status_waiting_reason{ {{- include "kube-triage-agent.matchers" (list $ns `reason="CrashLoopBackOff"`) -}} }[5m]) >= 1
+            )
+          for: {{ $for.crashLooping }}
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} is crash looping.
+            description: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} keeps restarting and is not running.
+
+        - alert: ContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_last_terminated_reason{ {{- include "kube-triage-agent.matchers" (list $ns `reason="OOMKilled"`) -}} } == 1
+              and on (namespace, pod, container)
+              increase(kube_pod_container_status_restarts_total[10m]) > 0
+            )
+          for: {{ $for.oomKilled }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} was OOMKilled.
+            description: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} was terminated for exceeding its memory limit and restarted within the last 10 minutes.
+
+        - alert: ContainerImagePullFailing
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{ {{- include "kube-triage-agent.matchers" (list $ns `reason=~"ErrImagePull|ImagePullBackOff"`) -}} }
+            ) == 1
+          for: {{ $for.imagePullFailing }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} cannot pull its image.
+            description: The kubelet has failed to pull the image for container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} for more than {{ $for.imagePullFailing }}.
+
+        - alert: PodNotReady
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_ready{ {{- include "kube-triage-agent.matchers" (list $ns) -}} } == 0
+              and on (namespace, pod)
+              kube_pod_status_phase{phase=~"Pending|Running"} == 1
+              unless on (namespace, pod, container)
+              max_over_time(kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImagePull|ImagePullBackOff"}[5m]) == 1
+              unless on (namespace, pod, container)
+              increase(kube_pod_container_status_restarts_total[10m]) > 0
+            )
+          for: {{ $for.podNotReady }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} is not ready.
+            description: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} has not been ready for more than {{ $for.podNotReady }}.
+{{- end }}

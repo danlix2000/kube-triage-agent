@@ -19,7 +19,7 @@ helm upgrade --install kube-triage-agent oci://ghcr.io/danlix2000/charts/kube-tr
   --set config.prometheusUrl=http://kube-prometheus-stack-prometheus.monitoring.svc:9090
 ```
 
-Point the webhook receiver of your Alertmanager at `http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager`, and add the label `triage: enabled` to the alert rules that the agent should investigate. [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml) shows a complete route and receiver for the kube-prometheus-stack.
+Point the webhook receiver of your Alertmanager at `http://kube-triage-agent.kube-triage.svc:8080/webhook/alertmanager`, and add the label `triage: enabled` to the alert rules that the agent should investigate. With the Prometheus Operator, the chart can create the rules and the route itself. [Path D](existing-cluster.md) walks through an installation into an existing cluster.
 
 All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in the [README](../README.md#configuration), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled name, and it rejects keys for sensitive values.
 
@@ -33,7 +33,9 @@ All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yam
 | `config.agentMaxIterations`, `config.agentTimeoutSeconds` | `5`, `300` | Limits of the investigation loop |
 | `llm.provider`, `llm.model`, `llm.baseUrl`, `llm.region` | `ollama`, then the provider defaults | Model that the agent uses |
 | `rbac.readConfigMaps` | `false` | Also allows reading ConfigMaps |
-| `serviceMonitor.enabled` | `true` | Creates a ServiceMonitor for the Prometheus Operator |
+| `serviceMonitor.enabled`, `serviceMonitor.labels` | `true`, none | Creates a ServiceMonitor for the Prometheus Operator, with the labels that the Prometheus selects |
+| `prometheusRule.enabled`, `prometheusRule.labels`, `prometheusRule.namespaceMatcher`, `prometheusRule.for` | `false`, none, `namespace!~"kube-system"`, from 2 to 15 minutes | Creates a PrometheusRule with the triage alert rules, as [Path D](existing-cluster.md#production-tuning) describes |
+| `alertmanagerConfig.enabled`, `alertmanagerConfig.namespace`, `alertmanagerConfig.matchers` | `false`, the release namespace, `triage=enabled` | Creates an AlertmanagerConfig that routes alerts to the agent, as [Path D](existing-cluster.md#kube-prometheus-stack) describes |
 | `networkPolicy.enabled` | `false` | Creates a NetworkPolicy |
 | `resources` | 100m CPU and 256 MiB requested, 1 CPU and 512 MiB limit | Resources of the agent container |
 
