@@ -17,6 +17,10 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
+    "httpx>=0.29.0",
+    "kubernetes>=37.0.3",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
     "typer>=0.29.3",
 ]
 
@@ -69,6 +73,9 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests", "scripts"]
 warn_unreachable = true
+plugins = ["pydantic.mypy"]
+# The kubeconfig loaders of the kubernetes client have no type annotations.
+untyped_calls_exclude = ["kubernetes.config"]
 
 [tool.pytest]
 minversion = "9.0"

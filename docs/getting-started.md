@@ -117,6 +117,27 @@ Delete the `demo` namespace and every scenario in it:
 make scenario-reset
 ```
 
+## Inspect a pod
+
+`kube-triage inspect` prints the evidence that the agent gathers about a pod: its status, events, logs, owner workload, rollout history, namespace events, node conditions, and, when Prometheus is configured, memory and restart metrics. The output is redacted and truncated exactly as it would be for the LLM.
+
+Install the Python environment, start a scenario, and find the name of its pod:
+
+```sh
+make install
+make scenario NAME=crashloop
+kubectl --context kind-kube-triage --namespace demo get pods
+```
+
+To include the Prometheus metrics, run `make prometheus` in a separate terminal first. Then inspect the pod, replacing the pod name with the one from the previous command:
+
+```sh
+KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 \
+  uv run kube-triage inspect --context kind-kube-triage --namespace demo --pod payments-api-7fd767d755-fxhq5
+```
+
+Without `KUBE_TRIAGE_PROMETHEUS_URL`, the command skips the metrics. Run `uv run kube-triage inspect --help` for all options, and see [configuration.md](configuration.md) for the environment variables.
+
 ## Delete the cluster
 
 ```sh
