@@ -2,6 +2,8 @@
 
 The agent runs in Kubernetes as a single pod that the Helm chart in [deploy/helm/kube-triage-agent](../deploy/helm/kube-triage-agent) installs. Alertmanager sends alerts to its Service, and the agent reads the cluster with a read-only service account.
 
+This page covers the local kind cluster and the chart in general. [aws-deployment.md](aws-deployment.md) deploys the agent to Amazon EKS with Amazon Bedrock.
+
 ## Local cluster
 
 `make up` creates the kind cluster, installs the monitoring stack, builds the image, loads it into the cluster, and installs the chart, in that order:

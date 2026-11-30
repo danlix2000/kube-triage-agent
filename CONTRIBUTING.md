@@ -10,6 +10,7 @@ By participating in this project you agree to abide by the [Code of Conduct](COD
 - GNU Make, included with the Xcode Command Line Tools on macOS and available from the package manager on Linux
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which downloads Python 3.12 automatically if it is not installed
 - [Helm](https://helm.sh/docs/intro/install/) and [kubeconform](https://github.com/yannh/kubeconform#installation) for `make chart-check`. The chart tests of `make test` are skipped without Helm.
+- [Terraform](https://developer.hashicorp.com/terraform/install) 1.10 or later and [tflint](https://github.com/terraform-linters/tflint#installation) for `make terraform-check`, which runs checkov through uv.
 
 ## Development setup
 
@@ -42,6 +43,7 @@ Run these targets before opening a pull request:
 | `make coverage` | Run the test suite with a coverage report, and fail below 90 percent coverage |
 | `make check-style` | Check text files for forbidden dashes and semicolons |
 | `make chart-check` | Lint the Helm chart and validate its rendered manifests with kubeconform |
+| `make terraform-check` | Check the Terraform of the AWS deployment with `terraform fmt`, `terraform validate`, `terraform test`, tflint, and checkov |
 
 ## Continuous integration
 
@@ -49,11 +51,11 @@ GitHub Actions runs these workflows:
 
 | Workflow | Runs on | Purpose |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | Pull requests and pushes to `main` | Runs `make lint`, `make check-style`, `make coverage`, and `make chart-check`, lints the Dockerfile with hadolint, and builds the image |
+| [CI](.github/workflows/ci.yml) | Pull requests and pushes to `main` | Runs `make lint`, `make check-style`, `make coverage`, `make chart-check`, and `make terraform-check`, lints the Dockerfile with hadolint, and builds the image |
 | [E2E](.github/workflows/e2e.yml) | Pull requests and pushes to `main` | Creates a kind cluster with a minimal monitoring stack, deploys the agent with the `fake` LLM provider, applies the crashloop scenario, and waits for the agent to log a completed investigation |
 | [Release](.github/workflows/release.yml) | Tags of the form `vMAJOR.MINOR.PATCH` | Publishes the image, the Helm chart, and a GitHub Release, as [docs/releasing.md](docs/releasing.md) describes |
 
-Every action is pinned to a full commit SHA, and every job requests only the permissions it needs. Dependabot proposes weekly updates of the Python dependencies, the actions, and the base images in the Dockerfile.
+Every action is pinned to a full commit SHA, and every job requests only the permissions it needs. Dependabot proposes weekly updates of the Python dependencies, the actions, the base images in the Dockerfile, and the Terraform providers and modules.
 
 ## Engineering standards
 

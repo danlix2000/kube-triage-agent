@@ -1,0 +1,15 @@
+# Copy this file to terraform.tfvars in the same directory and adjust it. Terraform reads
+# terraform.tfvars automatically, and git ignores it. docs/aws-deployment.md describes
+# every variable.
+
+# Your public IP address as a /32 block. Find it with: curl https://checkip.amazonaws.com
+allowed_cidrs = ["203.0.113.10/32"]
+
+# Email address for the monthly budget alert. Leave it empty to create no budget.
+budget_email     = ""
+budget_limit_usd = 50
+
+# region                       = "us-east-1"
+# kubernetes_version           = "1.37"
+# bedrock_model_id             = "anthropic.claude-opus-5-5"
+# bedrock_inference_profile_id = "us.anthropic.claude-opus-5-5"

@@ -13,6 +13,7 @@ import yaml
 
 CHART = Path(__file__).resolve().parent.parent / "deploy" / "helm" / "kube-triage-agent"
 KIND_VALUES = CHART.parent.parent / "kind" / "agent-values.yaml"
+AWS_VALUES = CHART / "values-aws.yaml"
 SERVICE_MONITOR_API = "monitoring.coreos.com/v1/ServiceMonitor"
 READ_VERBS = ["get", "list", "watch"]
 
@@ -182,3 +183,22 @@ def test_network_policy_is_optional() -> None:
     }
     assert policy["egress"][0]["ports"][0] == {"port": 53, "protocol": "UDP"}
     assert "NetworkPolicy" not in render()
+
+
+def test_aws_values_use_bedrock_without_keys_or_load_balancers() -> None:
+    manifests = render("--values", str(AWS_VALUES))
+
+    env = environment(manifests)
+    assert env["LLM_PROVIDER"] == "bedrock"
+    assert env["LLM_REGION"] == "us-east-1"
+    assert env["LLM_MODEL"] == "us.anthropic.claude-opus-5-5"
+    assert env["KUBE_TRIAGE_PROMETHEUS_URL"] == (
+        "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"
+    )
+    assert "LLM_BASE_URL" not in env
+    assert "envFrom" not in container(manifests)
+    assert manifests["Service"]["spec"]["type"] == "ClusterIP"
+    # EKS Pod Identity gives AWS credentials to this service account in this namespace.
+    pod = manifests["Deployment"]["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == manifests["ServiceAccount"]["metadata"]["name"]
+    assert manifests["ServiceAccount"]["metadata"]["name"] == "kube-triage-agent"

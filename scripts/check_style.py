@@ -35,7 +35,7 @@ SEMICOLON = ";"
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
 HASH_COMMENT_SUFFIXES = frozenset(
-    {".bash", ".cfg", ".mk", ".sh", ".toml", ".yaml", ".yml"},
+    {".bash", ".cfg", ".hcl", ".mk", ".sh", ".tf", ".tfvars", ".toml", ".yaml", ".yml"},
 )
 HASH_COMMENT_NAMES = frozenset(
     {
@@ -48,6 +48,7 @@ HASH_COMMENT_NAMES = frozenset(
         "Containerfile",
         "Dockerfile",
         "Makefile",
+        "terraform.tfvars.example",
     },
 )
 GO_TEMPLATE_SUFFIXES = frozenset({".tpl", ".yaml", ".yml"})

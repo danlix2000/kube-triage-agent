@@ -4,12 +4,15 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
+# AGENT_PLATFORM builds for another platform than the local machine, for example
+# linux/amd64 for the EKS nodes.
 build_image() {
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
     revision=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
     created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     echo "Building ${AGENT_IMAGE} for version ${version} at revision ${revision}."
     docker build \
+        ${AGENT_PLATFORM:+--platform "$AGENT_PLATFORM"} \
         --tag "$AGENT_IMAGE" \
         --build-arg "VERSION=${version}" \
         --build-arg "REVISION=${revision}" \

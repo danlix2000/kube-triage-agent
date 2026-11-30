@@ -1,0 +1,19 @@
+# Values of the agent on the EKS cluster of docs/aws-deployment.md, used by make aws-up
+# together with values.yaml. make aws-up also sets the image in ECR, and sets the region
+# and the model from the Terraform outputs, so that they match the IAM policy of the agent.
+# The defaults below match the defaults of deploy/aws/terraform.
+
+config:
+  prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+
+# The agent calls Bedrock through an inference profile, with the AWS credentials that EKS
+# Pod Identity gives its service account. No API key is involved.
+llm:
+  provider: bedrock
+  region: us-east-1
+  model: us.anthropic.claude-opus-5-5
+
+# The webhook and the metrics stay inside the cluster. Use kubectl port-forward to reach
+# them, so that no load balancer is created.
+service:
+  type: ClusterIP

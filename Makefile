@@ -1,9 +1,10 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install hooks lint format test coverage check-style chart-check \
+.PHONY: help install hooks lint format test coverage check-style chart-check terraform-check \
 	prereqs cluster monitoring prometheus alertmanager grafana clean \
 	scenarios scenario scenario-reset run send-test-alert \
-	image load deploy logs undeploy up rbac-check ollama-bridge
+	image load deploy logs undeploy up rbac-check ollama-bridge \
+	aws-prereqs aws-up aws-down
 
 help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
@@ -34,6 +35,9 @@ check-style: ## Check text files for forbidden dashes and semicolons
 
 chart-check: ## Lint the Helm chart and validate its rendered manifests with kubeconform
 	@sh scripts/chart_check.sh
+
+terraform-check: ## Check the Terraform of the AWS deployment with fmt, validate, tests, tflint, and checkov
+	@sh scripts/terraform_check.sh
 
 prereqs: ## Check that docker, kind, kubectl, helm, and uv are installed
 	@sh scripts/prereqs.sh
@@ -98,3 +102,12 @@ rbac-check: ## Prove that the agent cannot read Secrets or change any resource
 
 ollama-bridge: ## Forward the kind network to Ollama on a Linux host, in the foreground
 	@sh scripts/ollama_bridge.sh
+
+aws-prereqs: ## Check the tools and the AWS credentials for the AWS deployment
+	@sh scripts/aws.sh prereqs
+
+aws-up: ## Create the EKS cluster with Terraform and deploy monitoring and the agent to it
+	@sh scripts/aws.sh up
+
+aws-down: ## Remove the Helm releases and the demo namespace, then destroy the EKS cluster
+	@sh scripts/aws.sh down

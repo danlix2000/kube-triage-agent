@@ -47,3 +47,17 @@ updates:
     commit-message:
       prefix: fix
       include: scope
+
+  - package-ecosystem: terraform
+    directory: /deploy/aws/terraform
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      terraform:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore
+      include: scope

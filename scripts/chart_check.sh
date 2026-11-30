@@ -40,7 +40,7 @@ check() {
     shift 2
     for version in $KUBERNETES_VERSIONS
     do
-        echo "Checking the ${name} values against Kubernetes ${version}."
+        echo "Checking ${name} against Kubernetes ${version}."
         helm lint --strict --quiet "$AGENT_CHART" --kube-version "$version" "$@"
         helm template "$AGENT_RELEASE" "$AGENT_CHART" \
             --namespace "$AGENT_NAMESPACE" \
@@ -55,16 +55,16 @@ check() {
     done
 }
 
-check default yes
+check "the default values" yes
 
-check kind yes \
+check "the kind values" yes \
     --values deploy/kind/agent-values.yaml \
     --set-string image.tag=dev
 
-check "without the Prometheus Operator" no \
+check "the values without the Prometheus Operator" no \
     --set serviceMonitor.enabled=false
 
-check "with every optional resource" yes \
+check "the values with every optional resource" yes \
     --set rbac.readConfigMaps=true \
     --set networkPolicy.enabled=true \
     --set networkPolicy.egress.enabled=true \
@@ -73,5 +73,8 @@ check "with every optional resource" yes \
     --set-json 'extraEnv=[{"name":"KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES","value":"60"}]' \
     --set-json 'imagePullSecrets=[{"name":"registry"}]' \
     --set-string 'serviceAccount.annotations.example\.com/role=triage'
+
+check "the AWS values" yes \
+    --values "${AGENT_CHART}/values-aws.yaml"
 
 echo "The chart passed every check."

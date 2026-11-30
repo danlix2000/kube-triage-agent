@@ -22,6 +22,14 @@ dist/
 coverage.xml
 htmlcov/
 
+# Terraform working files, state, plans, and variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+crash.log
+
 # Local configuration and secrets
 .env
 .env.*
