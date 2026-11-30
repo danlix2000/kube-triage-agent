@@ -92,5 +92,6 @@ def test_manual_alert_parses_into_an_incident() -> None:
     incident = parse_alert(manual_alert("demo", "web-1", container="app", now=now))
 
     assert incident.alert_name == "ManualInvestigation"
+    assert incident.severity == "not provided"
     assert (incident.namespace, incident.pod, incident.container) == ("demo", "web-1", "app")
     assert incident.starts_at == now

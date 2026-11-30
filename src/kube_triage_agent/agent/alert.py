@@ -94,6 +94,10 @@ def parse_alert(payload: Mapping[str, Any]) -> Incident:
     )
 
 
+# Severity of an investigation started by hand, which has no alert to take it from.
+MANUAL_SEVERITY = "not provided"
+
+
 def manual_alert(
     namespace: str,
     pod: str,
@@ -103,7 +107,12 @@ def manual_alert(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build an alert for an investigation started by hand instead of by Alertmanager."""
-    labels = {"alertname": alert_name, "namespace": namespace, "pod": pod, "severity": "none"}
+    labels = {
+        "alertname": alert_name,
+        "namespace": namespace,
+        "pod": pod,
+        "severity": MANUAL_SEVERITY,
+    }
     if container:
         labels["container"] = container
     return {

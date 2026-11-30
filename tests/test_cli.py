@@ -144,6 +144,7 @@ def test_investigate_runs_the_agent_with_the_fake_provider(
     assert (
         "Triage report: ManualInvestigation on demo/payments-api-7fd767d755-fxhq5" in result.output
     )
+    assert "Severity: not provided   Fingerprint:" in result.output
     assert "Category: unknown   Confidence: low" in result.output
     assert "Suggested commands (not executed by the agent)" in result.output
     assert "using fake/fake with prompt v1" in result.output
