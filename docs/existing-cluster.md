@@ -13,6 +13,8 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 - Reports in the log of the agent and, when you [enable it](#slack), in Slack.
 - A model of your choice: Claude on Amazon Bedrock through EKS Pod Identity, the Anthropic API, or an Ollama endpoint that you already run.
 
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-d-your-choice-of-model-in-an-existing-cluster) for the model, [notifications.md](notifications.md#path-d-the-agent-in-an-existing-cluster) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, [deployment.md](deployment.md#path-d-an-existing-cluster) for the Helm chart and the webhook token, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
+
 ## Prerequisites
 
 | Requirement | Details |
@@ -310,15 +312,7 @@ With Ollama, the agent allows 900 seconds for each request and for the investiga
 
 ## Slack
 
-Create the Slack app, the webhook, and the Secret as [notifications.md](notifications.md) shows, with `kubectl` on the current context in place of `--context "$CONTEXT"`. Then set these values instead of running its `helm upgrade` command:
-
-```yaml
-existingSecret: kube-triage-agent
-config:
-  notifiers: console,slack
-```
-
-[notifications.md](notifications.md#what-the-slack-message-contains) also describes the message and how deduplication limits repeated messages.
+Create the Slack app and the webhook, store the URL in a Secret, and set `existingSecret` and `config.notifiers` in your values file, as [Path D in notifications.md](notifications.md#path-d-the-agent-in-an-existing-cluster) shows. [notifications.md](notifications.md#what-the-slack-message-contains) also describes the message and how deduplication limits repeated messages.
 
 ## Example values file
 
@@ -532,7 +526,7 @@ alertmanagerConfig:
       matchType: "=~"
 ```
 
-**Webhook token.** To accept alerts only from Alertmanager, set `WEBHOOK_TOKEN` in the Secret of the agent and the same token in a Secret named `kube-triage-webhook` with the key `token` in the namespace of the AlertmanagerConfig, as [Webhook token](deployment.md#webhook-token) shows. Then set `alertmanagerConfig.bearerTokenSecret.name` to `kube-triage-webhook`.
+**Webhook token.** To accept alerts only from Alertmanager, store a token for the agent and for the AlertmanagerConfig and set `alertmanagerConfig.bearerTokenSecret.name`, as [Path D in deployment.md](deployment.md#path-d-an-existing-cluster) shows.
 
 **Network access.** `networkPolicy.enabled: true` admits traffic to the agent only from the `monitoring` namespace. With `networkPolicy.egress.enabled: true`, also allow the Kubernetes API, Prometheus, the model endpoint, and Slack in `networkPolicy.egress.rules`, as [NetworkPolicy](deployment.md#networkpolicy) describes.
 

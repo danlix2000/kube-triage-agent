@@ -4,13 +4,49 @@
 
 | Provider | Default model | Credentials | Used by |
 | --- | --- | --- | --- |
-| `ollama` | `qwen3:8b` | None | [Path A](path-a-kind-ollama.md), the default |
-| `bedrock` | `us.anthropic.claude-haiku-4-5-20251001-v1:0`, Claude Haiku 4.5 through the US inference profile | The standard AWS credentials | [Path B](path-b-kind-bedrock.md) and [Path C](path-c-eks-bedrock.md) |
-| `anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` or `LLM_API_KEY` | |
-| `openai` | None, `LLM_MODEL` is required | `OPENAI_API_KEY` or `LLM_API_KEY` | Any OpenAI compatible endpoint through `LLM_BASE_URL` |
+| `ollama` | `qwen3:8b` | None | [Path A](path-a-kind-ollama.md), the default, and [Path D](existing-cluster.md) with your Ollama endpoint |
+| `bedrock` | `us.anthropic.claude-haiku-4-5-20251001-v1:0`, Claude Haiku 4.5 through the US inference profile | The standard AWS credentials | [Path B](path-b-kind-bedrock.md), [Path C](path-c-eks-bedrock.md), and [Path D](existing-cluster.md) on EKS |
+| `anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` or `LLM_API_KEY` | [Path D](existing-cluster.md) |
+| `openai` | None, `LLM_MODEL` is required | `OPENAI_API_KEY` or `LLM_API_KEY` | Any OpenAI compatible endpoint through `LLM_BASE_URL`, in [Path D](existing-cluster.md) |
 | `fake` | `fake` | None | Tests and CI. It returns a fixed report with the category `unknown`. |
 
 Every provider needs a model that calls tools. `make install` and the container image include every provider. For a smaller local installation, run `uv sync --extra bedrock` with only the extras you need: `anthropic`, `bedrock`, or `openai`.
+
+## By path
+
+### Path A: Ollama in the kind cluster
+
+[Path A](path-a-kind-ollama.md) runs the agent in the kind cluster with Ollama on your machine, so it needs no account and no credentials. Choose the model before `make up`, which passes `LLM_MODEL` to the agent:
+
+```sh
+ollama pull qwen3:4b-instruct
+export LLM_MODEL=qwen3:4b-instruct
+make up
+```
+
+Leave `LLM_MODEL` unset to use `qwen3:8b` on a machine with a GPU. [Ollama](#ollama) describes the models and the time limits. The Bedrock, Anthropic, and OpenAI sections do not apply to Path A: the agent in kind would need cloud credentials stored in the cluster, which this project avoids. For Bedrock with a kind cluster, use Path B, which calls Bedrock from your machine. `LLM_PROVIDER=fake make deploy` replaces the model with a fixed report, which checks the path from Alertmanager to the report without Ollama.
+
+### Path B: Bedrock from your machine
+
+[Path B](path-b-kind-bedrock.md) runs the agent on your machine with your own AWS identity. Work through all three parts of [Set up Amazon Bedrock](#set-up-amazon-bedrock): sign in with `aws configure sso`, attach the invoke policy to your identity, and enable the model. Then select Bedrock and its region in the `.env` file of the repository, as [Configure the agent](path-b-kind-bedrock.md#configure-the-agent) shows, and export `AWS_PROFILE` in every terminal that runs the agent.
+
+Ollama does not apply to Path B. [Permissions to run Terraform](#permissions-to-run-terraform) does not apply either, because Path B creates no AWS resources.
+
+### Path C: Bedrock on EKS through Terraform
+
+[Path C](path-c-eks-bedrock.md) runs the agent on EKS with credentials from EKS Pod Identity. Terraform creates the IAM role of the agent and its invoke policy, so [IAM policy to invoke the model](#iam-policy-to-invoke-the-model) does not apply. Your own identity needs [AWS credentials](#aws-credentials), the [permissions to run Terraform](#permissions-to-run-terraform), and the first call of [Enable model access](#enable-model-access), which the role of the agent cannot make. The model comes from `bedrock_model_id` and `bedrock_inference_profile_id` in `terraform.tfvars`, as [Switch models](#path-c-switch-models) shows. Ollama does not apply to Path C.
+
+### Path D: your choice of model in an existing cluster
+
+[Path D](existing-cluster.md) supports three models, each set in your values file:
+
+| Model | What to do |
+| --- | --- |
+| Bedrock on an existing EKS cluster | All three parts of [Set up Amazon Bedrock](#set-up-amazon-bedrock), with the invoke policy attached to the role of the agent, then the role and the Pod Identity association of [Amazon Bedrock on an existing EKS cluster](existing-cluster.md#amazon-bedrock-on-an-existing-eks-cluster) |
+| The Anthropic API | A Secret with `ANTHROPIC_API_KEY`, as [The Anthropic API](existing-cluster.md#the-anthropic-api) shows |
+| An Ollama endpoint that you run | The URL in `llm.baseUrl`, as [An existing Ollama endpoint](existing-cluster.md#an-existing-ollama-endpoint) shows |
+
+[Permissions to run Terraform](#permissions-to-run-terraform) does not apply to Path D, because Path D creates no AWS infrastructure.
 
 ## Ollama
 
@@ -55,11 +91,18 @@ The `bedrock` provider calls the Converse API of Bedrock with the standard AWS c
 
 ### Set up Amazon Bedrock
 
-Do this once per AWS account, before [Path B](path-b-kind-bedrock.md) or [Path C](path-c-eks-bedrock.md):
+Do this once per AWS account:
 
 1. [Sign in with the AWS CLI](#aws-credentials).
-2. [Give your identity permission to invoke the model](#iam-policy-to-invoke-the-model).
+2. [Give the identity that calls Bedrock permission to invoke the model](#iam-policy-to-invoke-the-model).
 3. [Enable the model for the account](#enable-model-access), which ends with a test call that prints `OK`.
+
+| Path | Parts that apply |
+| --- | --- |
+| [Path A](path-a-kind-ollama.md) | None. Path A uses Ollama. |
+| [Path B](path-b-kind-bedrock.md) | All three, with the invoke policy attached to your own identity |
+| [Path C](path-c-eks-bedrock.md) | 1 and 3. Terraform creates the invoke policy for the role of the agent. |
+| [Path D](existing-cluster.md) | All three, with the invoke policy attached to the role of the agent |
 
 ### AWS credentials
 
@@ -231,17 +274,28 @@ Bedrock charges per input and output token, at the prices on the official [Amazo
 
 ### Switch models
 
-Check the tokens-per-minute quota of the new model first, as [The tokens-per-minute quota is zero](#the-tokens-per-minute-quota-is-zero) shows, and make its first call as in [Enable model access](#enable-model-access).
+For a Bedrock model, check the tokens-per-minute quota of the new model first, as [The tokens-per-minute quota is zero](#the-tokens-per-minute-quota-is-zero) shows, and make its first call as in [Enable model access](#enable-model-access).
 
-On your machine, in [Path B](path-b-kind-bedrock.md), set `LLM_MODEL` in `.env` or in the environment:
+#### Path A: switch models
+
+Download the model in Ollama and deploy the agent with it:
+
+```sh
+ollama pull qwen3:8b
+LLM_MODEL=qwen3:8b make deploy
+```
+
+#### Path B: switch models
+
+Set `LLM_MODEL` in `.env` or in the environment, and extend the IAM policy of your identity to the new profile and model, unless it has broader permissions:
 
 ```sh
 export LLM_MODEL=us.anthropic.claude-haiku-5-5
 ```
 
-Extend the IAM policy of your identity to the new profile and model, unless it has broader permissions.
+#### Path C: switch models
 
-On EKS, in [Path C](path-c-eks-bedrock.md), the IAM policy of the agent allows exactly one model, so change the model in Terraform. Add both lines to `deploy/aws/terraform/terraform.tfvars`, with the model ID and the inference profile from the table:
+The IAM policy of the agent allows exactly one model, so change the model in Terraform. Add both lines to `deploy/aws/terraform/terraform.tfvars`, with the model ID and the inference profile from the table:
 
 ```hcl
 bedrock_model_id             = "anthropic.claude-haiku-5-5"
@@ -249,6 +303,18 @@ bedrock_inference_profile_id = "us.anthropic.claude-haiku-5-5"
 ```
 
 Then run `make aws-up`. Terraform changes the IAM policy in place, and Helm restarts the agent with the new model, because `make aws-up` passes the region and the profile from Terraform to the agent.
+
+#### Path D: switch models
+
+Set `llm.model` in `my-values.yaml` and apply it with the install command of [Path D](existing-cluster.md#install). For Bedrock, first write `bedrock-invoke-policy.json` again with the new profile and model, as [IAM policy to invoke the model](#iam-policy-to-invoke-the-model) shows, and make it the default version of the policy of the agent:
+
+```sh
+aws iam create-policy-version --set-as-default \
+  --policy-arn "arn:aws:iam::$(aws sts get-caller-identity --query Account --output text):policy/kube-triage-bedrock-invoke" \
+  --policy-document file://bedrock-invoke-policy.json
+```
+
+For Ollama, download the new model on your endpoint first.
 
 ### `AccessDeniedException: <model> is not available for this account`
 

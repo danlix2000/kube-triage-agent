@@ -1,6 +1,6 @@
 # Prerequisites
 
-This page has the install commands for every tool that the guides use, for Linux and macOS. Each guide lists the tools it needs and links to the sections below. Install only those.
+This page has the install commands for every tool that the guides use, for Linux and macOS. Each guide, [Path A](path-a-kind-ollama.md), [Path B](path-b-kind-bedrock.md), [Path C](path-c-eks-bedrock.md), and [Path D](existing-cluster.md), lists the tools it needs and links to the sections below. Install only those.
 
 | Tool | Path A | Path B | Path C | Path D | Minimum version |
 | --- | --- | --- | --- | --- | --- |

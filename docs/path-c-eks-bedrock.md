@@ -11,7 +11,7 @@ Values that you must replace are written in capitals, such as `YOUR_PUBLIC_IP`. 
 - An EKS cluster with Kubernetes 1.37 and two Spot nodes in private subnets, created by the Terraform configuration in [deploy/aws/terraform](../deploy/aws/terraform).
 - The kube-prometheus-stack and the demo alert rules, as in the local paths.
 - The agent, calling Claude Haiku 4.5 on Bedrock through the US inference profile. Its IAM role may invoke only that one model, and only the service account of the agent can assume it.
-- The full automatic flow: a demo scenario breaks a workload, Prometheus detects it, Alertmanager sends the alert, and the agent writes its report to its log within about two minutes. [notifications.md](notifications.md) adds Slack.
+- The full automatic flow: a demo scenario breaks a workload, Prometheus detects it, Alertmanager sends the alert, and the agent writes its report to its log within about two minutes. [notifications.md](notifications.md#path-c-the-agent-on-eks) adds Slack.
 - No public load balancer. You reach Prometheus, Alertmanager, and Grafana through `kubectl port-forward`, and the Kubernetes API answers only your IP address.
 
 ```mermaid
@@ -46,6 +46,8 @@ flowchart LR
     nat --> bedrock
     nat -->|"image pulls"| ecr
 ```
+
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-c-bedrock-on-eks-through-terraform) for the Bedrock setup and the Terraform permissions, [notifications.md](notifications.md#path-c-the-agent-on-eks) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, [deployment.md](deployment.md#path-c-the-eks-cluster) for the Helm chart, the webhook token, and the AWS infrastructure, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
 
 ## Prerequisites
 
@@ -164,7 +166,7 @@ To receive an email when the monthly spend of the account exceeds `budget_limit_
 | `vpc_cidr` | `10.40.0.0/16` | CIDR block of the VPC |
 | `environment`, `tags` | `demo`, none | Tags on every resource |
 
-To use another model, follow [Switch models](llm-providers.md#switch-models).
+To use another model, follow [Path C: switch models](llm-providers.md#path-c-switch-models).
 
 ### Deploy
 

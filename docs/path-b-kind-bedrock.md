@@ -9,9 +9,11 @@ Values that you must replace are written in capitals, such as `YOUR_AWS_PROFILE`
 - The kind cluster, the monitoring stack, and the demo scenarios of Path A.
 - The agent on your machine, calling Claude Haiku 4.5 on Bedrock through the US inference profile, which writes a report in about 10 seconds.
 - Two ways to start an investigation: the `kube-triage investigate` command, and the webhook server on your machine with a test alert in the format that Alertmanager sends.
-- Reports in the terminal, and in Slack when you [enable it](notifications.md#run-the-server-on-your-machine).
+- Reports in the terminal, and in Slack when you [enable it](notifications.md#path-b-the-server-on-your-machine).
 
-Alertmanager in the cluster cannot reach a server on your machine, so investigations start from your terminal in this path. For the automatic flow from Alertmanager to an agent that uses Bedrock, use [Path C](path-c-eks-bedrock.md), where EKS Pod Identity gives the agent in the cluster temporary AWS credentials.
+Alertmanager in the cluster cannot reach a server on your machine, so investigations start from your terminal in this path. For the automatic flow from Alertmanager to an agent that uses Bedrock, use [Path C](path-c-eks-bedrock.md) for a new EKS cluster, or [Path D](existing-cluster.md#amazon-bedrock-on-an-existing-eks-cluster) for an EKS cluster that you already run. In both, EKS Pod Identity gives the agent in the cluster temporary AWS credentials.
+
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-b-bedrock-from-your-machine) for the Bedrock setup, [notifications.md](notifications.md#path-b-the-server-on-your-machine) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, and [troubleshooting.md](troubleshooting.md#by-path) for problems. [deployment.md](deployment.md#path-b-the-server-on-your-machine) does not apply, because the agent runs on your machine instead of from the Helm chart.
 
 ## Prerequisites
 

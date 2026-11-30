@@ -7,8 +7,10 @@ This guide runs the whole system on your machine: a local Kubernetes cluster wit
 - A kind cluster named `kube-triage` with one control plane node and one worker node.
 - The kube-prometheus-stack in the `monitoring` namespace: Prometheus, Alertmanager, Grafana, and the demo alert rules.
 - The agent in the `kube-triage` namespace, installed with its Helm chart and a read-only service account. Alertmanager sends it every alert labeled `triage: enabled`.
-- Investigations by `qwen3:8b`, or the smaller `qwen3:4b-instruct`, running in Ollama on your machine.
-- The full automatic flow: a demo scenario breaks a workload, Prometheus detects it, Alertmanager sends the alert, and the agent writes its report to its log. [notifications.md](notifications.md) adds Slack.
+- Investigations by `qwen3:4b-instruct` on a CPU-only machine, or `qwen3:8b` with a GPU, running in Ollama on your machine.
+- The full automatic flow: a demo scenario breaks a workload, Prometheus detects it, Alertmanager sends the alert, and the agent writes its report to its log. [notifications.md](notifications.md#path-a-the-agent-in-the-kind-cluster) adds Slack.
+
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-a-ollama-in-the-kind-cluster) for the model, [notifications.md](notifications.md#path-a-the-agent-in-the-kind-cluster) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, [deployment.md](deployment.md#path-a-the-kind-cluster) for the Helm chart and the webhook token, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
 
 ## Prerequisites
 

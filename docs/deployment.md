@@ -1,6 +1,83 @@
 # Deployment reference
 
-This page describes the container image, the Helm chart, and the AWS infrastructure in detail. The guides [Path A](path-a-kind-ollama.md) and [Path C](path-c-eks-bedrock.md) use them with working defaults, so read this page when you install the agent into another cluster or change those defaults.
+This page describes the container image, the Helm chart, and the AWS infrastructure in detail. The path guides use them with working defaults, so read this page when you change those defaults. [By path](#by-path) shows how each path installs the chart and sets the webhook token.
+
+## By path
+
+### Path A: the kind cluster
+
+In [Path A](path-a-kind-ollama.md), `make image` builds the image, `make load` copies it into the kind nodes, and `make deploy` installs the chart from the repository with [deploy/kind/agent-values.yaml](../deploy/kind/agent-values.yaml). `make deploy` passes `LLM_PROVIDER`, `LLM_MODEL`, the time limits, and the Ollama URL to the chart. Change any other value with `helm upgrade --reuse-values`, as [the README](../README.md#change-a-setting-on-each-path) shows. `make deploy` resets those changes.
+
+To require the [webhook token](#webhook-token), save the values file of that section as `webhook-token-values.yaml`, then store the token for the agent and for Alertmanager, apply the values to the monitoring stack, and reference the Secret from the agent:
+
+```sh
+TOKEN=$(openssl rand -hex 32)
+kubectl --context kind-kube-triage --namespace kube-triage create secret generic kube-triage-agent \
+  --from-literal=WEBHOOK_TOKEN="$TOKEN"
+kubectl --context kind-kube-triage --namespace monitoring create secret generic kube-triage-webhook \
+  --from-literal=token="$TOKEN"
+MONITORING_VALUES=webhook-token-values.yaml make monitoring
+helm upgrade kube-triage-agent deploy/helm/kube-triage-agent --kube-context kind-kube-triage \
+  --namespace kube-triage --reuse-values --set-string existingSecret=kube-triage-agent --wait
+```
+
+`make monitoring` without `MONITORING_VALUES` removes the token from Alertmanager again, and `make deploy` removes `existingSecret` from the agent.
+
+### Path B: the server on your machine
+
+In [Path B](path-b-kind-bedrock.md), the agent runs on your machine with `make run` or `kube-triage investigate`, so the image and the Helm chart do not apply. To require the webhook token, export it before you start the server. `make send-test-alert` reads `WEBHOOK_TOKEN` from the environment or from `.env` and sends it:
+
+```sh
+export WEBHOOK_TOKEN=$(openssl rand -hex 32)
+make run
+```
+
+### Path C: the EKS cluster
+
+In [Path C](path-c-eks-bedrock.md), `make aws-up` builds the image for `linux/amd64`, pushes it to the ECR repository that Terraform created, and installs the chart from the repository with [values-aws.yaml](../deploy/helm/kube-triage-agent/values-aws.yaml) and the region and the model from Terraform. [AWS infrastructure](#aws-infrastructure) describes what Terraform creates.
+
+To require the webhook token, save the values file of [Webhook token](#webhook-token) as `webhook-token-values.yaml`, store the token, and upgrade both releases. `make aws-up` installs the monitoring stack without that file, so the upgrade reads the chart version that runs and keeps the other values:
+
+```sh
+TOKEN=$(openssl rand -hex 32)
+kubectl --context kube-triage-aws --namespace kube-triage create secret generic kube-triage-agent \
+  --from-literal=WEBHOOK_TOKEN="$TOKEN"
+kubectl --context kube-triage-aws --namespace monitoring create secret generic kube-triage-webhook \
+  --from-literal=token="$TOKEN"
+KPS_VERSION=$(helm get metadata kube-prometheus-stack --kube-context kube-triage-aws --namespace monitoring | sed -n 's/^VERSION: //p')
+helm upgrade kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+  --kube-context kube-triage-aws --namespace monitoring --version "$KPS_VERSION" \
+  --reuse-values --values webhook-token-values.yaml --wait
+helm upgrade kube-triage-agent deploy/helm/kube-triage-agent --kube-context kube-triage-aws \
+  --namespace kube-triage --reuse-values --set-string existingSecret=kube-triage-agent --wait
+```
+
+`make aws-up` resets both releases, so run the two `helm upgrade` commands again after it.
+
+### Path D: an existing cluster
+
+In [Path D](existing-cluster.md), you install the chart with your own values file, the published image or one from your registry, and the optional PrometheusRule and AlertmanagerConfig of the chart. To require the webhook token, store it for the agent and, in the namespace of the AlertmanagerConfig, for Alertmanager:
+
+```sh
+TOKEN=$(openssl rand -hex 32)
+kubectl --namespace kube-triage create secret generic kube-triage-agent \
+  --from-literal=WEBHOOK_TOKEN="$TOKEN"
+kubectl --namespace monitoring create secret generic kube-triage-webhook \
+  --from-literal=token="$TOKEN"
+```
+
+Then reference both Secrets in `my-values.yaml`:
+
+```yaml
+existingSecret: kube-triage-agent
+alertmanagerConfig:
+  bearerTokenSecret:
+    name: kube-triage-webhook
+```
+
+Run the install command of [Path D](existing-cluster.md#install) again. The AlertmanagerConfig then sends the token, so the values file of [Webhook token](#webhook-token) is not needed. With a plain Alertmanager, add the `http_config` of that section to the receiver of [Other Prometheus setups](existing-cluster.md#other-prometheus-setups).
+
+If the `kube-triage-agent` Secret already holds `SLACK_WEBHOOK_URL` or `ANTHROPIC_API_KEY`, on any path, create it with all keys and pipe it through `--dry-run=client --output yaml | kubectl replace -f -`, as [notifications.md](notifications.md#path-d-the-agent-in-an-existing-cluster) shows.
 
 ## Container image
 
@@ -45,23 +122,15 @@ The pod runs as a non-root user with a read-only root filesystem, no capabilitie
 
 ### Secrets
 
-The chart never takes sensitive values. Create a Secret in the release namespace and set `existingSecret` to its name. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. The kubelet injects them when the pod starts, so the agent itself never reads Secrets through the API, and a changed Secret takes effect after `kubectl rollout restart deployment/kube-triage-agent`. [notifications.md](notifications.md#enable-slack-in-the-cluster) walks through the Slack example.
+The chart never takes sensitive values. Create a Secret in the release namespace and set `existingSecret` to its name. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. The kubelet injects them when the pod starts, so the agent itself never reads Secrets through the API, and a changed Secret takes effect after `kubectl rollout restart deployment/kube-triage-agent`. [notifications.md](notifications.md) walks through the Slack example for each path.
 
 On EKS, the agent receives AWS credentials from EKS Pod Identity and needs no AWS keys in the Secret.
 
 ### Webhook token
 
-When `WEBHOOK_TOKEN` is set, the webhook requires the header `Authorization: Bearer <token>`. Store the same token for the agent and for Alertmanager:
+When `WEBHOOK_TOKEN` is set, the webhook requires the header `Authorization: Bearer <token>`. The same token goes into the Secret of the agent and into a Secret named `kube-triage-webhook` with the key `token`, which Alertmanager mounts and sends. [By path](#by-path) shows the commands of each path.
 
-```sh
-TOKEN=$(openssl rand -hex 32)
-kubectl --namespace kube-triage create secret generic kube-triage-agent \
-  --from-literal=WEBHOOK_TOKEN="$TOKEN"
-kubectl --namespace monitoring create secret generic kube-triage-webhook \
-  --from-literal=token="$TOKEN"
-```
-
-If the `kube-triage-agent` Secret already holds `SLACK_WEBHOOK_URL`, add the key to it instead of creating it again. Set `existingSecret=kube-triage-agent` on the agent release. Then mount the Secret into Alertmanager and send the token. With the kube-prometheus-stack, add this to its values. Helm replaces lists instead of merging them, so the file repeats both receivers of [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml):
+With the kube-prometheus-stack of Paths A and C, add the values below to the monitoring stack. Helm replaces lists instead of merging them, so the file repeats both receivers of [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml):
 
 ```yaml
 alertmanager:
@@ -81,7 +150,7 @@ alertmanager:
                 credentials_file: /etc/alertmanager/secrets/kube-triage-webhook/token
 ```
 
-On the kind cluster, save it as `webhook-token-values.yaml` and apply it with `MONITORING_VALUES=webhook-token-values.yaml make monitoring`. The probes and the metrics endpoint need no token.
+The probes and the metrics endpoint need no token.
 
 ### RBAC
 

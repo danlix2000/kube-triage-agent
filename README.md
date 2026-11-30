@@ -84,7 +84,7 @@ This run was started with `kube-triage investigate`, so no alert supplied a seve
 
 | Path | Cluster | Model | Cost | How investigations start | Guide |
 | --- | --- | --- | --- | --- | --- |
-| **A: local and free** | kind on your machine | Ollama with `qwen3:8b`, or `qwen3:4b-instruct` without a GPU | Free | Automatically, from Alertmanager | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md) |
+| **A: local and free** | kind on your machine | Ollama with `qwen3:4b-instruct` on a CPU-only machine, or `qwen3:8b` with a GPU | Free | Automatically, from Alertmanager | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md) |
 | **B: local cluster with Bedrock** | kind on your machine | Claude Haiku 4.5 on Amazon Bedrock, called from your machine | About USD 0.01 to 0.02 per investigation | From your terminal, with `kube-triage investigate` or a test alert | [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md) |
 | **C: Amazon EKS with Bedrock** | EKS with two Spot nodes, created by Terraform | Claude Haiku 4.5 on Amazon Bedrock, through EKS Pod Identity | About USD 0.20 per hour, plus USD 0.01 to 0.02 per investigation | Automatically, from Alertmanager | [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md) |
 | **D: your existing cluster** | Any cluster with Prometheus, kube-state-metrics, and Alertmanager, such as one with the kube-prometheus-stack | Bedrock through EKS Pod Identity, the Anthropic API, or your Ollama endpoint | The cost of the model only | Automatically, from Alertmanager, for the triage rules of the chart or the standard alerts of the kube-prometheus-stack | [docs/existing-cluster.md](docs/existing-cluster.md) |
@@ -184,6 +184,27 @@ The make targets read these variables:
 
 Run `make` to list every target with a short description.
 
+### Change a setting on each path
+
+The variables reach the agent in a different way on each path. Each Helm value under `config` and `llm` in [values.yaml](deploy/helm/kube-triage-agent/values.yaml) corresponds to one variable, such as `config.dedupCooldownMinutes` for `KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES`, which the examples change.
+
+**Path A.** `make deploy` passes `LLM_PROVIDER`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS`, and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` to the agent, for example `LLM_MODEL=qwen3:8b make deploy`. Set any other value with Helm, and run the command again after `make deploy`, which resets it:
+
+```sh
+helm upgrade kube-triage-agent deploy/helm/kube-triage-agent --kube-context kind-kube-triage \
+  --namespace kube-triage --reuse-values --set config.dedupCooldownMinutes=60 --wait
+```
+
+**Path B.** Add the variable to `.env` in the root of the repository, or export it, before `make run` or `kube-triage investigate`:
+
+```sh
+echo 'KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES=60' >> .env
+```
+
+**Path C.** Use the `helm upgrade` command of Path A with `--kube-context kube-triage-aws`, and run it again after `make aws-up`, which resets it. Change the model and the region in `terraform.tfvars` instead, because the IAM policy of the agent must name the same model, as [Path C: switch models](docs/llm-providers.md#path-c-switch-models) shows.
+
+**Path D.** Set the value in `my-values.yaml` and run the install command of [Path D](docs/existing-cluster.md#install) again.
+
 ## Demo scenarios
 
 Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespace in a common way and triggers one of the demo alert rules. They only simulate incidents, for demos and for evaluating the agent.
@@ -196,7 +217,11 @@ Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespac
 | [bad-config](scenarios/bad-config/README.md) | The app fails on start because a ConfigMap holds an invalid value | `ContainerCrashLooping` | `invalid_config` |
 | [readiness-failure](scenarios/readiness-failure/README.md) | The readiness probe targets the wrong port, so the pod never becomes ready | `PodNotReady` | `probe_misconfiguration` |
 
-On the kind cluster, `make scenarios` lists them, `make scenario NAME=<name>` applies one, and `make scenario-reset` deletes the `demo` namespace with every scenario in it. On EKS, apply the manifests with kubectl, as [Path C](docs/path-c-eks-bedrock.md#trigger-a-demo-incident) shows. The alert fires about two minutes after a scenario starts.
+How to run them depends on the path:
+
+- **Paths A and B.** `make scenarios` lists them, `make scenario NAME=<name>` applies one, and `make scenario-reset` deletes the `demo` namespace with every scenario in it. In Path A, the alert reaches the agent about two minutes after the scenario starts. In Path B, investigate the pod from your terminal, as [Path B](docs/path-b-kind-bedrock.md#investigate-the-pod) shows.
+- **Path C.** Apply the manifests with kubectl, as [Path C](docs/path-c-eks-bedrock.md#trigger-a-demo-incident) shows. The alert reaches the agent about two minutes later.
+- **Path D.** The `make scenario` targets work only on the kind cluster. Apply a manifest with `kubectl create namespace demo` and `kubectl apply -f scenarios/crashloop/manifest.yaml`. The triage rules of the chart then fire after their durations of 2 to 15 minutes. [Send a test alert](docs/existing-cluster.md#send-a-test-alert) shows a smaller test workload.
 
 ## Security model
 
