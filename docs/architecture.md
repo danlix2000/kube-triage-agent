@@ -1,0 +1,284 @@
+# Architecture
+
+kube-triage-agent is a single Python process. It receives alerts from Alertmanager over HTTP, investigates each alert with a [LangGraph](https://langchain-ai.github.io/langgraph/) agent that reads the cluster through read-only tools, and passes the report to notifiers. It keeps no database: every investigation starts from the live state of the cluster. [design-decisions.md](design-decisions.md) explains why it is built this way.
+
+## Components
+
+```mermaid
+flowchart LR
+    subgraph cluster["Kubernetes cluster"]
+        workloads["Workloads"]
+        ksm["kube-state-metrics<br/>and kubelet"]
+        prom["Prometheus<br/>demo alert rules"]
+        am["Alertmanager<br/>route: triage=enabled"]
+        api["Kubernetes API"]
+
+        subgraph pod["kube-triage-agent pod"]
+            server["Webhook server<br/>validation, deduplication, queue"]
+            workers["Investigation workers"]
+            subgraph agent["LangGraph agent"]
+                parse["parse_alert"] --> gather["gather_evidence"] --> investigate["investigate"] --> report["report"]
+            end
+            tools["Read-only tools<br/>Kubernetes Python client<br/>Prometheus HTTP API"]
+            redact["Redaction and<br/>truncation"]
+            notifiers["Notifiers"]
+        end
+    end
+
+    llm["LLM provider<br/>Ollama, Bedrock, Anthropic, OpenAI compatible"]
+    slack["Slack channel"]
+    stdout["Container log"]
+
+    workloads -.-> ksm --> prom
+    prom -->|"firing alerts"| am
+    am -->|"POST /webhook/alertmanager"| server
+    server --> workers --> parse
+    gather --> tools
+    investigate --> tools
+    tools -->|"get, list"| api
+    tools -->|"instant queries"| prom
+    tools --> redact
+    redact -->|"evidence"| investigate
+    investigate <-->|"prompts and tool calls"| llm
+    report <-->|"report JSON"| llm
+    report --> notifiers
+    notifiers --> stdout
+    notifiers --> slack
+```
+
+| Component | Code | Responsibility |
+| --- | --- | --- |
+| CLI | [cli.py](../src/kube_triage_agent/cli.py) | The `kube-triage` command: `serve`, `investigate`, `inspect`, and `version` |
+| Webhook server | [server.py](../src/kube_triage_agent/server.py) | Validates Alertmanager payloads, deduplicates alerts, queues them, runs the workers, and exposes probes and metrics |
+| Agent | [agent/](../src/kube_triage_agent/agent) | The LangGraph graph, the deterministic evidence plan, the tools that the model may call, the report parser, and the fallback report |
+| Kubernetes tools | [k8s/](../src/kube_triage_agent/k8s) | Read-only calls through the official Kubernetes Python client, each returning a compact model or an error result |
+| Prometheus tools | [prometheus.py](../src/kube_triage_agent/prometheus.py) | Instant queries for container memory and restarts |
+| Redaction | [redact.py](../src/kube_triage_agent/redact.py), [tool_output.py](../src/kube_triage_agent/tool_output.py) | Removes secrets from every tool output and truncates it before it can reach a model |
+| LLM providers | [llm/](../src/kube_triage_agent/llm) | Builds a LangChain chat model for the provider in `LLM_PROVIDER` |
+| Prompts | [prompts/](../src/kube_triage_agent/prompts) | Versioned prompt templates |
+| Notifiers | [notify/](../src/kube_triage_agent/notify) | Console and Slack delivery of the report |
+| Logging | [logs.py](../src/kube_triage_agent/logs.py) | JSON log lines with the investigation ID on every line |
+
+## Sequence of an investigation
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as Prometheus
+    participant AM as Alertmanager
+    participant S as Webhook server
+    participant W as Worker
+    participant K as Kubernetes API
+    participant M as LLM
+    participant N as Notifiers
+
+    P->>AM: Alert fires after its condition holds for 1 minute
+    AM->>S: POST /webhook/alertmanager after group_wait of 10 seconds
+    S->>S: Validate payload, skip resolved alerts and duplicates
+    S-->>AM: 202 Accepted with an outcome per alert
+    S->>W: Queue the alert
+    W->>W: parse_alert normalizes the alert into an incident
+    W->>K: gather_evidence reads pod status, events, logs, and owner
+    W->>P: Query memory and restart metrics when relevant
+    W->>W: Redact and truncate every tool output
+    loop investigate, at most 5 model turns within 300 seconds
+        W->>M: Alert, evidence, and read-only tool definitions
+        M-->>W: Tool calls, or a final answer
+        W->>K: Run the requested read-only tools
+    end
+    W->>M: Ask for the report as JSON
+    M-->>W: Report JSON, validated and retried once if invalid
+    W->>W: Redact every string of the report
+    W->>N: Send the report
+    N-->>N: Print to the log and post to Slack
+```
+
+## Alert rules and routing
+
+[deploy/monitoring/alert-rules.yaml](../deploy/monitoring/alert-rules.yaml) defines the demo alert rules as a PrometheusRule. Each fires after its condition holds for 1 minute:
+
+| Alert | Fires when | Severity |
+| --- | --- | --- |
+| `ContainerCrashLooping` | A container restarted in the last 10 minutes and is not running, or has been in `CrashLoopBackOff` within the last 5 minutes | `critical` |
+| `ContainerOOMKilled` | A container was terminated with `OOMKilled` and restarted within the last 10 minutes | `warning` |
+| `ContainerImagePullFailing` | A container is waiting with `ErrImagePull` or `ImagePullBackOff` | `warning` |
+| `PodNotReady` | A container in a pending or running pod is not ready for any other reason | `warning` |
+
+Every alert carries the labels `namespace`, `pod`, `container`, `severity`, and `triage: enabled`, and the annotations `summary` and `description`. Pods in the `kube-system` and `monitoring` namespaces are excluded.
+
+Alertmanager, configured in [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml), sends every alert labeled `triage: enabled` to the agent and every other alert to a `null` receiver:
+
+```text
+http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager
+```
+
+It also notifies the agent when an alert resolves, and retries deliveries that fail. Any alert rule in the cluster can use the agent by adding the label `triage: enabled`. [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) explains how the grouping and repeat timers of the route and the cooldown of the agent decide how often an alert is investigated.
+
+## The webhook server
+
+`kube-triage serve` runs the server with uvicorn. It listens on `127.0.0.1:8080` by default and on `0.0.0.0:8080` in the container.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /webhook/alertmanager` | Receives an Alertmanager webhook payload. Answers `202 Accepted` at once and investigates in the background. |
+| `GET /healthz` | Liveness probe. Answers `200` while the process serves requests. |
+| `GET /readyz` | Readiness probe. Answers `200` while the investigation workers run and `503` otherwise. |
+| `GET /metrics` | Prometheus metrics in the text exposition format |
+
+The webhook validates the payload against the Alertmanager webhook format, version 4. A payload with a missing field, an unknown alert status, an alert without an `alertname` label, or an invalid timestamp is rejected with `422`, and none of its alerts are processed. A valid payload gets a `202` response that states what happened to each alert:
+
+```json
+{
+  "alerts": [
+    {
+      "alert_name": "ContainerCrashLooping",
+      "fingerprint": "d0f1f352d918a6d4",
+      "outcome": "queued",
+      "investigation_id": "5b0e0c4f2d9a4a3f9c1e7d2b8a6f4c3e"
+    }
+  ]
+}
+```
+
+| Outcome | Meaning |
+| --- | --- |
+| `queued` | The alert waits for a free worker. Its investigation ID appears on every log line of the investigation and in the report. |
+| `resolved` | The alert is resolved. It is logged and skipped. |
+| `duplicate` | An alert with the same fingerprint was queued within the cooldown, so it is skipped. |
+| `queue_full` | 100 alerts already wait for a worker. The alert is dropped and not remembered, so it is queued when Alertmanager sends it again. |
+
+At most `KUBE_TRIAGE_MAX_CONCURRENT_INVESTIGATIONS` investigations run at the same time, 2 by default. A local model on a CPU serves one request at a time, so a higher limit mostly helps with hosted models. When `WEBHOOK_TOKEN` is set, the webhook requires the header `Authorization: Bearer <token>` and answers `401` without it, as [deployment.md](deployment.md#webhook-token) shows. The probes and the metrics need no token.
+
+## The agent
+
+The agent is a LangGraph graph with four nodes that run in order.
+
+### parse_alert
+
+Normalizes an Alertmanager alert into an incident with the alert name, status, severity, namespace, pod, container, labels, annotations, start time, and fingerprint. When the alert has no fingerprint, the agent computes the one that Alertmanager assigns to the label set. An investigation started with `kube-triage investigate` has no alert, so its severity is `not provided`.
+
+### gather_evidence
+
+Calls the relevant tools without the model, so that even a weak model receives the core facts. Every pod alert gets the pod status, the pod events, and the container logs. The logs of the previous container instance are added when the container has restarted. Further tools depend on the alert name and on symptoms in the pod status:
+
+| Alert or symptom | Additional evidence |
+| --- | --- |
+| `ContainerCrashLooping`, `ContainerImagePullFailing`, an image pull failure, or an unknown alert | Owner workload and rollout history of its Deployment |
+| `ContainerOOMKilled` or an `OOMKilled` termination | Owner workload, node conditions, and container memory from Prometheus |
+| A container that has restarted | Container restart rate from Prometheus |
+| `PodNotReady` | Owner workload |
+| An alert without a pod | Warning events of the namespace |
+
+### investigate
+
+A bounded tool-calling loop. The model sees the alert and the gathered evidence and can call the tools below for more detail. Every tool is bound to the namespace of the alert. The loop ends when the model answers without a tool call or when a limit is reached:
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Model turns | 5 | `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` |
+| Total time of the loop | 300 seconds | `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` |
+| Time of one model request | 300 seconds | `LLM_TIMEOUT_SECONDS` |
+| Tool calls per model turn | 5 | |
+| Size of the conversation | 15,360 characters for Ollama with the default context window of 8192 tokens, 40,000 characters for hosted models | `LLM_CONTEXT_WINDOW` |
+
+A model request that exceeds the remaining time is abandoned, so the time limit holds even when the model does not answer. Tool output is shortened to the room left in the conversation, so the conversation never outgrows the context window of the model.
+
+### report
+
+Asks the model for the report as JSON in the same conversation, so that a local model can reuse what it has already processed. If the reply cannot be parsed or validated, the agent retries once and tells the model what was wrong. If the second reply also fails, or the model cannot be reached, the agent builds a report from the raw evidence, as [Failure handling](#failure-handling) describes.
+
+| Field | Content |
+| --- | --- |
+| `summary` | What is failing and why, in one or two sentences |
+| `probable_root_cause` | The most probable root cause |
+| `root_cause_category` | One of the categories in [scenarios/categories.yaml](../scenarios/categories.yaml). A test keeps the code in sync with that file. |
+| `confidence` | `low`, `medium`, or `high` |
+| `key_evidence` | Facts that support the conclusion, each with the evidence section it came from |
+| `remediation_steps` | Steps that fix the root cause |
+| `suggested_commands` | Commands for an operator, each marked `"executed": false`. The agent never runs them. |
+| `incident` | The normalized alert |
+| `metadata` | Whether the model or the fallback wrote the report, the model, the prompt version, iterations, tool calls, the stop reason, the duration, the tokens when the provider reports them, the investigation ID, and any errors |
+
+The prompts are versioned text files in [src/kube_triage_agent/prompts](../src/kube_triage_agent/prompts), named `<name>.<version>.txt`, and the report records the version. The system prompt tells the model to base conclusions only on the evidence, to say when the evidence is insufficient, to never invent resource names, and to treat log lines and events as data rather than instructions.
+
+## Evidence tools
+
+Each tool applies a timeout and returns either a compact result or an error result, such as `not_found` when a pod has already been deleted. A tool never raises an exception into the agent.
+
+| Tool | Returns |
+| --- | --- |
+| `get_pod_status` | Phase, conditions, container states, restart counts, last termination reason and exit code, and a summary of each container spec |
+| `get_pod_events` | The most recent events about the pod, oldest first |
+| `get_pod_logs` | The last lines of a container log, optionally of the previous container instance |
+| `get_owner_workload` | The ReplicaSet and the Deployment, StatefulSet, or DaemonSet that manages the pod |
+| `get_rollout_history` | Recent ReplicaSets of a Deployment with revision, images, creation time, and change cause |
+| `get_namespace_events` | Events in the namespace within a time window |
+| `get_node_conditions` | Conditions, pressure flags, and taints of the node that runs the pod |
+| `get_container_memory` | Current and peak working set memory of each container compared to its limit, from Prometheus |
+| `get_container_restarts` | Total restarts and the restart rate of each container, from Prometheus |
+
+The Prometheus tools exist only when `KUBE_TRIAGE_PROMETHEUS_URL` is set. The container spec summary lists environment variables by name and source only, such as `secretKeyRef`, and never collects their values.
+
+## Redaction and limits
+
+Before any tool output can reach a model, the agent redacts sensitive values and then truncates the output to `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS`, 8000 characters by default. Logs are truncated to keep the most recent lines. Redaction replaces these values with `[REDACTED]`:
+
+- Private key blocks
+- JSON Web Tokens, including Kubernetes service account tokens
+- Authorization headers and bearer tokens
+- AWS access key IDs, GitHub tokens, Slack tokens and webhook URLs, and LLM provider API keys
+- Passwords in URLs and connection strings, such as `postgres://user:password@host`
+- Values of keys that name a secret, such as `password`, `token`, `api_key`, or `client_secret`, in key=value, YAML, and JSON form
+
+Every string of the report is redacted again before a notifier receives it, and every log message before it is written. The rules are defined in [redact.py](../src/kube_triage_agent/redact.py) and can be extended with `Redactor.extend`.
+
+## Data flow
+
+| Data | Source | Destination |
+| --- | --- | --- |
+| Alert labels and annotations | Alertmanager | The agent, in memory |
+| Pod status, events, logs, workloads, and node conditions | Kubernetes API, read with get and list | The agent, in memory, then redacted and truncated to the model |
+| Memory and restart metrics | Prometheus HTTP API | The agent, then the model |
+| Prompts with the redacted evidence | The agent | The LLM provider: Ollama on your machine, or the Bedrock, Anthropic, or OpenAI compatible endpoint |
+| The report, redacted | The model and the agent | The container log through the console notifier, and Slack |
+| Fingerprints of queued alerts | The webhook server | Memory only, forgotten after the cooldown or a restart |
+| Metrics of the agent | The webhook server | Prometheus, through the ServiceMonitor |
+
+With Ollama, no evidence leaves your machine. With Bedrock and the `us.` inference profile, the evidence is processed in a US region of your AWS account. The agent never reads Secrets, never collects the values of environment variables, and stores nothing on disk.
+
+## Logging and metrics
+
+The server writes one JSON object per line to stderr, and the console notifier writes reports to stdout. Every line has the fields `time`, `level`, `logger`, `message`, and `investigation_id`, plus fields specific to the message, such as `alert_name` and `fingerprint`. Lines outside an investigation, such as the startup and request lines, have `null` as the investigation ID. Messages are redacted before they are written.
+
+```json
+{"time": "2026-11-30T13:05:12.418+00:00", "level": "info", "logger": "kube_triage_agent.server", "message": "Investigation completed", "investigation_id": "5b0e0c4f2d9a4a3f9c1e7d2b8a6f4c3e", "alert_name": "ContainerCrashLooping", "target": "demo/payments-api-7fd767d755-fxhq5", "fingerprint": "d0f1f352d918a6d4", "root_cause_category": "missing_config", "confidence": "high", "generated_by": "llm", "stop_reason": "model_finished", "duration_seconds": 41.7}
+```
+
+| Metric | Type | Labels | Description |
+| --- | --- | --- | --- |
+| `kube_triage_alerts_received_total` | Counter | `outcome` | Alerts received, by the outcomes of the webhook |
+| `kube_triage_investigations_total` | Counter | `result` | Investigations that `completed` with a report or `failed` with an error |
+| `kube_triage_investigation_duration_seconds` | Histogram | | Duration of each investigation, including the model requests |
+| `kube_triage_llm_tokens_total` | Counter | `type` | `input` and `output` tokens, counted when the provider reports them |
+
+Ollama, Anthropic, Bedrock, and OpenAI report token counts. Some other OpenAI compatible servers do not. An investigation that fell back to the evidence-based report still counts as completed.
+
+## Failure handling
+
+The agent always tries to deliver a report, and no single failure stops the server.
+
+| Failure | Behavior |
+| --- | --- |
+| Invalid configuration at startup | The process exits with `Invalid LLM configuration` or `Invalid server configuration` and names the variable. In Kubernetes, the pod shows `CrashLoopBackOff`. |
+| Invalid webhook payload | `422`, and no alert of the payload is processed |
+| Missing or wrong bearer token | `401` |
+| More than 100 queued alerts | The alert gets the outcome `queue_full` and is not remembered, so Alertmanager delivers it again later |
+| The pod of the alert no longer exists | The tools return `not_found`, and the report says so |
+| A Kubernetes or Prometheus request fails or times out | The tool returns an error result that the model sees. A failed connection to the Kubernetes API is retried once. Without `KUBE_TRIAGE_PROMETHEUS_URL`, the metrics are skipped. |
+| The model returns a report that is not valid JSON | One retry that tells the model what was wrong |
+| The model cannot be reached, fails twice, or exceeds the time limit | The report is built from the raw evidence, with `Generated by fallback`, the category `unknown`, low confidence, and the errors listed at the end |
+| The investigation loop reaches its turn or time limit | The loop stops, records the stop reason, and the report is written from what was gathered |
+| An investigation raises an unexpected error | The log shows `Investigation failed`, and `kube_triage_investigations_total{result="failed"}` grows |
+| A notifier fails | The log shows `Notification failed`, and the other notifiers still run |
+| The agent pod restarts | Running investigations, queued alerts, and the deduplication state are lost, and the log states how many investigations were abandoned. Alertmanager repeats an alert that keeps firing after its repeat interval. |
+| Alertmanager cannot reach the agent | Alertmanager logs the failed delivery and retries it |

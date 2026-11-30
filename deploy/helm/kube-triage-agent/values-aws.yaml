@@ -1,4 +1,4 @@
-# Values of the agent on the EKS cluster of docs/aws-deployment.md, used by make aws-up
+# Values of the agent on the EKS cluster of docs/path-c-eks-bedrock.md, used by make aws-up
 # together with values.yaml. make aws-up also sets the image in ECR, and sets the region
 # and the model from the Terraform outputs, so that they match the IAM policy of the agent.
 # The defaults below match the defaults of deploy/aws/terraform.

@@ -1,24 +1,6 @@
 # Failure scenarios
 
-Each folder in this directory reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules so that the agent has real alerts to investigate, and their expected results allow automated evaluation of the agent.
-
-| Scenario | What breaks | Expected alert | Root cause category |
-| --- | --- | --- | --- |
-| [crashloop](crashloop/README.md) | The app exits on start because a required environment variable is missing | `ContainerCrashLooping` | `missing_config` |
-| [oomkilled](oomkilled/README.md) | The container allocates more memory than its limit allows | `ContainerOOMKilled` | `oom` |
-| [imagepull](imagepull/README.md) | The image tag does not exist | `ContainerImagePullFailing` | `image_not_found` |
-| [bad-config](bad-config/README.md) | The app fails on start because a ConfigMap holds an invalid value | `ContainerCrashLooping` | `invalid_config` |
-| [readiness-failure](readiness-failure/README.md) | The readiness probe targets the wrong port, so the pod never becomes Ready | `PodNotReady` | `probe_misconfiguration` |
-
-## Commands
-
-```sh
-make scenarios
-make scenario NAME=crashloop
-make scenario-reset
-```
-
-`make scenarios` lists the scenarios. `make scenario NAME=<name>` creates the `demo` namespace if needed and applies one scenario. Several scenarios can run at the same time. `make scenario-reset` deletes the `demo` namespace with every scenario in it.
+Each folder in this directory reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules, so that the agent has real alerts to investigate in a demo or a test, and their expected results allow automated evaluation of the agent. The [Demo scenarios](../README.md#demo-scenarios) table in the README lists each scenario with what breaks, its expected alert, and its root cause category, and shows the commands that apply them.
 
 ## Folder layout
 
@@ -44,3 +26,7 @@ All workloads use the `busybox` image, run as a non-root user, and request 5m of
 | `related_alerts` | Other alerts that fire for the same pod and share the root cause |
 
 The root cause categories are defined in [categories.yaml](categories.yaml). The category `unknown` is for results where the evidence does not identify a root cause.
+
+## Add a scenario
+
+Create a folder with the three files above, using a Deployment in the `demo` namespace with the label `app.kubernetes.io/name` set to its name, and add a row to the table in the README. `make test` checks that every folder has the three files, that `expected.yaml` names a known alert and category, that the manifest deploys the workload into the `demo` namespace, and that every container sets resource requests and a memory limit.

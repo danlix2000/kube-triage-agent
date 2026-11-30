@@ -1,5 +1,5 @@
 # Helm values for kube-prometheus-stack on the local kind cluster and on the EKS cluster
-# of docs/aws-deployment.md. Resource requests are sized for a laptop or two small nodes.
+# of docs/path-c-eks-bedrock.md. Resource requests are sized for a laptop or two small nodes.
 # Components that the triage demo does not use are disabled.
 
 # Control plane components on kind listen on localhost only and cannot be scraped.

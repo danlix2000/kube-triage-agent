@@ -54,7 +54,7 @@ deploy() {
         if [ -z "${OLLAMA_URL:-}" ] && ! is_docker_desktop && ! ollama_answers "$url"
         then
             echo "Warning: Ollama does not answer on ${url}. Run make ollama-bridge in a separate" >&2
-            echo "terminal, or let Ollama listen on all addresses, as docs/deployment.md describes." >&2
+            echo "terminal, or let Ollama listen on all addresses, as docs/path-a-kind-ollama.md describes." >&2
             echo "Until then, the agent writes its reports from the evidence without the model." >&2
         fi
         set -- "$@" --set-string "llm.baseUrl=${url}"

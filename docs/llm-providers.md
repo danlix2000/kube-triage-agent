@@ -1,50 +1,258 @@
 # LLM providers
 
-`LLM_PROVIDER` selects the model that investigates the alerts and writes the reports. [configuration.md](configuration.md) lists every LLM setting, and [agent.md](agent.md) describes how the agent uses the model.
+`LLM_PROVIDER` selects the model that investigates the alerts and writes the reports. The [README](../README.md#configuration) lists every `LLM_` variable, and [architecture.md](architecture.md#the-agent) describes how the agent uses the model.
 
-| Provider | Default model | Notes |
+| Provider | Default model | Credentials | Used by |
+| --- | --- | --- | --- |
+| `ollama` | `qwen3:8b` | None | [Path A](path-a-kind-ollama.md), the default |
+| `bedrock` | `us.anthropic.claude-haiku-4-5-20251001-v1:0`, Claude Haiku 4.5 through the US inference profile | The standard AWS credentials | [Path B](path-b-kind-bedrock.md) and [Path C](path-c-eks-bedrock.md) |
+| `anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` or `LLM_API_KEY` | |
+| `openai` | None, `LLM_MODEL` is required | `OPENAI_API_KEY` or `LLM_API_KEY` | Any OpenAI compatible endpoint through `LLM_BASE_URL` |
+| `fake` | `fake` | None | Tests and CI. It returns a fixed report with the category `unknown`. |
+
+Every provider needs a model that calls tools. `make install` and the container image include every provider. For a smaller local installation, run `uv sync --extra bedrock` with only the extras you need: `anthropic`, `bedrock`, or `openai`.
+
+## Ollama
+
+Ollama runs open models on your machine for free. [Path A](path-a-kind-ollama.md) sets it up.
+
+| Model | Download | Use |
 | --- | --- | --- |
-| `ollama` | `qwen3:8b` | The default, free and local. Use `qwen3:4b-instruct` on slower machines. Thinking is off unless `LLM_THINKING=true`. |
-| `anthropic` | `claude-opus-5-5` | Needs `ANTHROPIC_API_KEY` or `LLM_API_KEY` and the `anthropic` extra. |
-| `bedrock` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Claude Haiku 4.5 through the US inference profile, the same model as the [AWS deployment](aws-deployment.md#choose-the-model). Uses the standard AWS credentials and the `bedrock` extra. |
-| `openai` | none, `LLM_MODEL` is required | Any OpenAI compatible endpoint through `LLM_BASE_URL`. Needs the `openai` extra. |
-| `fake` | `fake` | Deterministic responses for tests and CI. It returns a fixed report with the category `unknown`. |
+| `qwen3:8b`, the default | 5.2 GB, about 6 GB of memory | Better reports, slow on a CPU |
+| `qwen3:4b-instruct` | 2.5 GB, about 3 GB of memory | Faster. Use it on machines with 8 GB of memory or without a GPU. |
 
-`make install` installs every extra. For a smaller installation, run `uv sync --extra anthropic` with only the extras you need.
+Select the smaller model with `LLM_MODEL=qwen3:4b-instruct`. For the agent in the kind cluster, export it before `make deploy` or `make up`.
+
+`LLM_THINKING` controls the thinking mode of Ollama models and is `false` by default. Hybrid models such as `qwen3:8b` then answer without reasoning, which keeps CPU-only machines fast. Avoid the `qwen3:4b` tag: it is a thinking-only model that reasons even when thinking is off. The agent removes that reasoning before it parses a reply, but the extra output makes every request slower. `qwen3:4b-instruct` is built without thinking.
+
+`LLM_CONTEXT_WINDOW` sets the context window that Ollama allocates, 8192 tokens by default. The agent keeps the investigation small enough to fit, so a larger window uses more memory and allows longer investigations.
+
+On a laptop CPU without a GPU, the default limits of 300 seconds are too short even for `qwen3:4b-instruct`. On a 4-core Intel Core i5 laptop, its first model turn took about 5 minutes and the report about 4 more, while `qwen3:8b` did not finish a single turn within 300 seconds. On such machines, use `qwen3:4b-instruct` and raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS` to 900 seconds, as [Path A](path-a-kind-ollama.md#raise-the-time-limits-on-a-machine-without-a-gpu) shows for the cluster. A model that is too slow for the limits produces a report from the evidence alone, as [architecture.md](architecture.md#failure-handling) describes.
+
+## Anthropic API
+
+```sh
+export LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=YOUR_ANTHROPIC_API_KEY
+```
+
+Create the key in the [Claude Console](https://console.anthropic.com/settings/keys) under **API keys**. In a cluster, put `ANTHROPIC_API_KEY` in the Secret that `existingSecret` names, as [deployment.md](deployment.md#secrets) shows, never in a values file.
+
+## OpenAI compatible endpoints
+
+```sh
+export LLM_PROVIDER=openai
+export LLM_BASE_URL=https://api.openai.com/v1
+export LLM_MODEL=YOUR_MODEL_NAME
+export OPENAI_API_KEY=YOUR_API_KEY
+```
+
+`LLM_BASE_URL` can point to any server that implements the OpenAI chat completions API with tool calling, such as vLLM or LiteLLM. Use the model name that the server expects. A server without authentication needs no key.
 
 ## Amazon Bedrock
 
-The `bedrock` provider calls the Converse API of Bedrock with the standard AWS credentials: the `AWS_` environment variables, a profile of the AWS CLI configuration in `AWS_PROFILE`, or EKS Pod Identity in the [AWS deployment](aws-deployment.md). The identity needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the inference profile and on the model behind it. [iam.tf](../deploy/aws/terraform/iam.tf) shows a policy that allows exactly these two actions.
+The `bedrock` provider calls the Converse API of Bedrock with the standard AWS credentials: a profile of the AWS CLI in `AWS_PROFILE`, the `AWS_` environment variables, or EKS Pod Identity in the cluster of [Path C](path-c-eks-bedrock.md). `LLM_REGION` selects the region, and `LLM_MODEL` the inference profile.
 
-### Models
+### Set up Amazon Bedrock
 
-Claude Haiku 4.5 is the default, because the newest Claude models often have a tokens-per-minute quota of zero on new AWS accounts, as [The tokens-per-minute quota is zero](#the-tokens-per-minute-quota-is-zero) explains. To use another model, set `LLM_MODEL` to its inference profile:
+Do this once per AWS account, before [Path B](path-b-kind-bedrock.md) or [Path C](path-c-eks-bedrock.md):
 
-| Model | `LLM_MODEL` in a US region | Notes |
+1. [Sign in with the AWS CLI](#aws-credentials).
+2. [Give your identity permission to invoke the model](#iam-policy-to-invoke-the-model).
+3. [Enable the model for the account](#enable-model-access), which ends with a test call that prints `OK`.
+
+### AWS credentials
+
+Use short-lived credentials from IAM Identity Center with `aws configure sso`. They expire after a few hours, and nothing secret is stored on your disk for longer. Avoid long-lived access keys of an IAM user: anyone who copies them keeps access until you delete them.
+
+```sh
+aws configure sso
+```
+
+The command asks for these values:
+
+| Prompt | What to enter |
+| --- | --- |
+| `SSO session name` | Any name, such as `my-sso` |
+| `SSO start URL` | The AWS access portal URL of your organization, such as `https://d-1234567890.awsapps.com/start`. Find it in the IAM Identity Center console under **Settings**, **Identity source**, or in the invitation email. |
+| `SSO region` | The region of IAM Identity Center, shown next to the start URL in the console |
+| `SSO registration scopes` | Press Enter to accept `sso:account:access` |
+
+A browser opens to sign in and approve the request. Back in the terminal, choose the account and the role, then enter `us-east-1` as the default client region, `json` as the output format, and a profile name, such as `kube-triage`. Use that profile in every terminal that runs the agent, and check it:
+
+```sh
+export AWS_PROFILE=YOUR_AWS_PROFILE
+aws sts get-caller-identity
+```
+
+Replace `YOUR_AWS_PROFILE` with the profile name that you entered. `aws configure list-profiles` lists the names. The second command prints your account ID and the ARN of your identity. When the session expires, commands fail with `Token has expired`, and `aws sso login` signs you in again.
+
+If your account does not use IAM Identity Center, enable it in the [IAM Identity Center console](https://console.aws.amazon.com/singlesignon/home), create a user, and assign it to the account with a permission set. A single standalone account can use IAM Identity Center too.
+
+### IAM policy to invoke the model
+
+The identity that runs the agent needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the inference profile and on the model behind it. The Converse API uses the same actions. This policy allows exactly that for the default model in `us-east-1`. The `us.` profile routes each request to `us-east-1`, `us-east-2`, or `us-west-2`, so the model ARN matches every region, and the condition allows it only through the profile:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeInferenceProfile",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "arn:aws:bedrock:us-east-1:ACCOUNT_ID:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    },
+    {
+      "Sid": "InvokeModelThroughInferenceProfile",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+      "Condition": {
+        "StringEquals": {
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:ACCOUNT_ID:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0"
+        }
+      }
+    }
+  ]
+}
+```
+
+`ACCOUNT_ID` is your 12-digit account ID. These commands write the policy with your account ID filled in and create it as a customer managed policy named `kube-triage-bedrock-invoke`:
+
+```sh
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+PROFILE_ARN="arn:aws:bedrock:us-east-1:${ACCOUNT_ID}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0"
+MODEL_ARN="arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
+cat > bedrock-invoke-policy.json <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeInferenceProfile",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "${PROFILE_ARN}"
+    },
+    {
+      "Sid": "InvokeModelThroughInferenceProfile",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "${MODEL_ARN}",
+      "Condition": {"StringEquals": {"bedrock:InferenceProfileArn": "${PROFILE_ARN}"}}
+    }
+  ]
+}
+EOF
+aws iam create-policy --policy-name kube-triage-bedrock-invoke \
+  --policy-document file://bedrock-invoke-policy.json
+```
+
+The last command prints the policy with its `Arn`. Attach it to the identity that runs the agent: to an IAM role with `aws iam attach-role-policy`, or, for IAM Identity Center, to the permission set of your user as a customer managed policy with the same name. An identity with the `AdministratorAccess` policy needs no extra policy. For another model or region, replace the region, the profile, and the model ID in all three variables.
+
+In [Path C](path-c-eks-bedrock.md), Terraform creates the same policy for the agent from [iam.tf](../deploy/aws/terraform/iam.tf), and only the service account of the agent can use it.
+
+### Permissions to run Terraform
+
+`make aws-up` and `make aws-down` in [Path C](path-c-eks-bedrock.md) create and destroy the whole environment, which needs far more than invoking a model. Use an identity with the `AdministratorAccess` policy in a sandbox account. A narrower identity needs permission to create, describe, tag, and delete these resources:
+
+| Service | Resources |
+| --- | --- |
+| Amazon EC2 | VPC, subnets, route tables, internet gateway, NAT gateway, Elastic IP address, security groups, and launch templates |
+| Amazon EKS | Cluster, managed node group, add-ons, access entries, and the Pod Identity association |
+| IAM | Roles and policies of the cluster, the nodes, and the agent, the service-linked roles of EKS, and `iam:PassRole` for those roles |
+| AWS KMS | The key and alias that encrypt Kubernetes Secrets |
+| CloudWatch Logs | The log group of the control plane logs |
+| Amazon ECR | The repository and its lifecycle policy, plus `ecr:GetAuthorizationToken` and the image push of `make aws-up` |
+| AWS Budgets | The monthly budget, only when `budget_email` is set |
+| AWS STS | `sts:GetCallerIdentity` |
+
+The identity that runs Terraform becomes the administrator of the cluster, so run `make aws-up` and `make aws-down` with the same identity.
+
+### Enable model access
+
+Bedrock offers Anthropic models in every account, but two things have to happen once per account before the first call.
+
+Claude Haiku 4.5 needs the Anthropic use case form. Open the [Anthropic provider page](https://console.aws.amazon.com/bedrock/home#/providers/anthropic) of the Bedrock console, choose **Submit use case details**, describe your intended use, give a website URL, and choose **Submit form**. For an individual, a GitHub profile or project URL is enough. A submission in the management account of an AWS Organization applies to every account in it. Claude Haiku 5.5, Claude Sonnet 5.5, and Claude Opus 5.5 need no form.
+
+The first call of a model subscribes the account to it through AWS Marketplace. That call needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions, which the agent's own policy does not include on purpose. Make the first call once with your administrator identity:
+
+```sh
+aws bedrock-runtime converse \
+  --region us-east-1 \
+  --model-id us.anthropic.claude-haiku-4-5-20251001-v1:0 \
+  --messages '[{"role": "user", "content": [{"text": "Reply with the word OK."}]}]' \
+  --query 'output.message.content[?text].text' \
+  --output text
+```
+
+It prints `OK`. The query keeps only the text of the reply, because a model that thinks adds a reasoning block before its answer. Each model is a separate subscription, so repeat the call with the inference profile of every other model that you configure. If it fails with `AccessDeniedException`, work through [the access checks](#accessdeniedexception-model-is-not-available-for-this-account).
+
+### Regions and inference profiles
+
+Claude models on Bedrock are called through an inference profile, whose ID is the model ID with a prefix, such as `us.anthropic.claude-haiku-4-5-20251001-v1:0` for `anthropic.claude-haiku-4-5-20251001-v1:0`. Calling the model ID directly fails with `on-demand throughput isn't supported`, because these models offer no on-demand throughput in a single region.
+
+The prefix must match the region in `LLM_REGION`:
+
+| Prefix | Works from | Routes requests to |
 | --- | --- | --- |
-| Claude Haiku 4.5, the default | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Needs the Anthropic use case form once per account |
-| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | A lower price per token than Claude Haiku 4.5 |
-| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Stronger reasoning. It always thinks before it answers. |
-| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | The highest quality |
+| `us.` | A US region, such as `us-east-1` | US regions |
+| `eu.` | An EU region, such as `eu-west-1` | EU regions |
+| `global.` | Any region that the profile lists | Any commercial region, also outside your geography |
 
-All four support client-side tool calling, structured output, and the Converse API on Bedrock. [aws-deployment.md](aws-deployment.md#choose-the-model) compares their prices.
-
-### Bedrock inference profiles
-
-Claude models on Bedrock are called through an inference profile, whose ID is the model ID with a prefix, such as `us.anthropic.claude-haiku-4-5-20251001-v1:0` for `anthropic.claude-haiku-4-5-20251001-v1:0`. Calling the model ID directly fails, because these models offer no on-demand throughput in a single region.
-
-The prefix must match the region in `LLM_REGION`. A `us.` profile works only from a US region such as `us-east-1`, and an `eu.` profile only from an EU region such as `eu-west-1`. A `global.` profile works from any region that it lists, and routes requests outside your geography. The Bedrock model card of each model lists its profiles and the source regions of each. With the default model, set `LLM_REGION` to a US region, or set `LLM_MODEL` to the profile for your region, for example:
+Further geographic prefixes exist for some models, such as for Asia Pacific. The Bedrock model card of each model lists its profiles and their source regions. A profile that does not match the region fails with a `ValidationException`. With the default model, keep `LLM_REGION` at a US region, or set both variables for your geography, for example:
 
 ```sh
 export LLM_REGION=eu-west-1
 export LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0
 ```
 
-A profile that does not match the region fails with a `ValidationException` from Bedrock, and the agent then writes its report from the evidence without the model.
+List the profiles that exist in a region with:
+
+```sh
+aws bedrock list-inference-profiles --region us-east-1 \
+  --query 'inferenceProfileSummaries[].inferenceProfileId' --output text
+```
+
+### Models and prices
+
+These Claude models support tool calling, structured output, and the Converse API on Bedrock:
+
+| Model | Inference profile in a US region | Input and output price per million tokens | Use |
+| --- | --- | --- | --- |
+| Claude Haiku 4.5, the default | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | about USD 1.10 and 5.50 | Low latency, and a tokens-per-minute quota above zero on most new accounts. Needs the use case form. |
+| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | about USD 0.11 and 0.55 | The lowest price, where the account has a quota for it |
+| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | about USD 2.20 and 11 | Stronger reasoning. It always thinks before it answers, which adds output tokens. |
+| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | about USD 4.40 and 22 | The highest quality, for incidents with ambiguous or conflicting evidence |
+
+The prices are list prices plus about 10 percent for the US inference profile. Confirm them on the [Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). An investigation with the default model costs about USD 0.01 to 0.02. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens. Other models cost more or less in proportion to their price per token.
+
+[design-decisions.md](design-decisions.md#claude-haiku-45-as-the-default-bedrock-model) explains why Claude Haiku 4.5 is the default. It is an older model, so check its lifecycle status on its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html) from time to time.
+
+### Switch models
+
+Check the tokens-per-minute quota of the new model first, as [The tokens-per-minute quota is zero](#the-tokens-per-minute-quota-is-zero) shows, and make its first call as in [Enable model access](#enable-model-access).
+
+On your machine, in [Path B](path-b-kind-bedrock.md), set `LLM_MODEL` in `.env` or in the environment:
+
+```sh
+export LLM_MODEL=us.anthropic.claude-haiku-5-5
+```
+
+Extend the IAM policy of your identity to the new profile and model, unless it has broader permissions.
+
+On EKS, in [Path C](path-c-eks-bedrock.md), the IAM policy of the agent allows exactly one model, so change the model in Terraform. Add both lines to `deploy/aws/terraform/terraform.tfvars`, with the model ID and the inference profile from the table:
+
+```hcl
+bedrock_model_id             = "anthropic.claude-haiku-5-5"
+bedrock_inference_profile_id = "us.anthropic.claude-haiku-5-5"
+```
+
+Then run `make aws-up`. Terraform changes the IAM policy in place, and Helm restarts the agent with the new model, because `make aws-up` passes the region and the profile from Terraform to the agent.
 
 ### `AccessDeniedException: <model> is not available for this account`
 
-Bedrock returns this error, in the agent log or from `aws bedrock-runtime converse`, when the account may not use the model yet. Work through the checks below in this order, with an administrator identity. The commands take the model ID without the profile prefix. Set the region and the model first:
+Bedrock returns this error, in the report of the agent or from `aws bedrock-runtime converse`, when the account may not use the model yet. Work through these checks in order, with an administrator identity. The commands take the model ID without the profile prefix. Set the region and the model first:
 
 ```sh
 REGION=us-east-1
@@ -53,9 +261,7 @@ MODEL_ID=anthropic.claude-haiku-4-5-20251001-v1:0
 
 #### Submit the Anthropic use case form
 
-Anthropic models earlier than Claude Opus 4.7, including Claude Haiku 4.5, need the Anthropic first-time use form once per account before their first call. Claude Haiku 5.5, Claude Sonnet 5.5, and Claude Opus 5.5 do not.
-
-In the Bedrock console, open the [Anthropic provider page](https://console.aws.amazon.com/bedrock/home#/providers/anthropic), or choose an Anthropic model in the model catalog and open it in the playground. Choose **Submit use case details**, describe your intended use, give a website URL, and choose **Submit form**. For an individual, a GitHub profile or project URL is enough. A submission in the management account of an AWS Organization applies to every account in the organization.
+Anthropic models earlier than Claude Opus 4.7, including Claude Haiku 4.5, need the use case form once per account, as [Enable model access](#enable-model-access) describes.
 
 #### Check the availability of the model
 
@@ -117,9 +323,9 @@ done
 
 #### Check the AWS Marketplace permissions and the account plan
 
-Anthropic models are third-party models that AWS bills through AWS Marketplace. The first call of a model, or the creation of its agreement, subscribes the account to it. That needs an identity with the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions, and a valid payment method in the account. Later calls need only `bedrock:InvokeModel`, so the role of the agent has no Marketplace permissions, and you make the first call yourself, as [Bedrock model access](aws-deployment.md#bedrock-model-access) shows. If a policy limits `bedrock:InvokeModel` with condition keys, the first call must meet them.
+Anthropic models are third-party models that AWS bills through AWS Marketplace. The first call of a model, or the creation of its agreement, subscribes the account to it. That needs an identity with the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions, and a valid payment method in the account. Later calls need only `bedrock:InvokeModel`. If a policy limits `bedrock:InvokeModel` with condition keys, the first call must meet them.
 
-Accounts on the AWS Free plan cannot use AWS Marketplace offers that can incur charges, and that can include the Anthropic models, because AWS bills them through AWS Marketplace. Check the plan in the Billing and Cost Management console, and [upgrade the account](https://console.aws.amazon.com/billing/home?#/freetier/upgrade) to the paid plan with **Upgrade account** to use them.
+Accounts on the AWS Free plan cannot use AWS Marketplace offers that can incur charges, and that can include the Anthropic models. Check the plan in the Billing and Cost Management console, and [upgrade the account](https://console.aws.amazon.com/billing/home?#/freetier/upgrade) to the paid plan with **Upgrade account** to use them.
 
 #### The tokens-per-minute quota is zero
 
@@ -131,9 +337,9 @@ aws service-quotas list-service-quotas --region "$REGION" --service-code bedrock
   --output table
 ```
 
-Replace `Claude Haiku 4.5` with the name of your model, such as `Claude Sonnet 5.5`. A `us.` profile uses the quota named `Cross-region model inference tokens per minute for Anthropic Claude Haiku 4.5`, with the code `L-58BE175A`, and a `global.` profile the quota that starts with `Global cross-region`. A value of `0.0` means that the account cannot call the model in this region.
+Replace `Claude Haiku 4.5` with the name of your model, such as `Claude Haiku 5.5`. A `us.` profile uses the quota named `Cross-region model inference tokens per minute for Anthropic Claude Haiku 4.5`, with the code `L-58BE175A`, and a `global.` profile the quota that starts with `Global cross-region`. A value of `0.0` means that the account cannot call the model in this region.
 
-Request an increase with the quota code from the list. An investigation of the agent uses up to about 100,000 tokens within a few minutes, so 200,000 tokens per minute is enough:
+Request an increase with the quota code from the list. An investigation uses up to about 100,000 tokens within a few minutes, so 200,000 tokens per minute is enough:
 
 ```sh
 aws service-quotas request-service-quota-increase --region "$REGION" --service-code bedrock \
@@ -148,4 +354,4 @@ aws service-quotas list-requested-service-quota-change-history-by-quota --region
   --query 'RequestedQuotas[].[QuotaName, DesiredValue, Status]' --output table
 ```
 
-Until AWS raises the quota, switch to a model whose quota is above zero. Locally, set `LLM_MODEL` to its inference profile. In the AWS deployment, set `bedrock_model_id` and `bedrock_inference_profile_id` in `terraform.tfvars` and run `make aws-up`, as [Choose the model](aws-deployment.md#choose-the-model) shows. Run the checks on this page for the new model, too.
+Until AWS raises the quota, use a model whose quota is above zero, as [Switch models](#switch-models) shows, and run these checks for that model, too.

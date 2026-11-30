@@ -75,7 +75,7 @@ variable "vpc_cidr" {
 }
 
 variable "kubernetes_version" {
-  description = "Kubernetes version of the cluster. Use a version in EKS standard support, as docs/aws-deployment.md describes."
+  description = "Kubernetes version of the cluster. Use a version in EKS standard support, as docs/deployment.md describes."
   type        = string
   default     = "1.37"
 }
@@ -103,7 +103,7 @@ variable "node_count" {
 }
 
 variable "bedrock_model_id" {
-  description = "ID of the Bedrock foundation model that the agent may invoke through the inference profile. The default is Claude Haiku 4.5. docs/aws-deployment.md lists Claude Haiku 5.5, Claude Sonnet 5.5, and Claude Opus 5.5 as options."
+  description = "ID of the Bedrock foundation model that the agent may invoke through the inference profile. The default is Claude Haiku 4.5. docs/llm-providers.md lists Claude Haiku 5.5, Claude Sonnet 5.5, and Claude Opus 5.5 as options."
   type        = string
   default     = "anthropic.claude-haiku-4-5-20251001-v1:0"
 }

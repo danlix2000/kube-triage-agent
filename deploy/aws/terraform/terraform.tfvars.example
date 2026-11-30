@@ -1,5 +1,5 @@
 # Copy this file to terraform.tfvars in the same directory and adjust it. Terraform reads
-# terraform.tfvars automatically, and git ignores it. docs/aws-deployment.md describes
+# terraform.tfvars automatically, and git ignores it. docs/path-c-eks-bedrock.md describes
 # every variable.
 
 # Your public IP address as a /32 block. Find it with: curl https://checkip.amazonaws.com
@@ -14,7 +14,7 @@ budget_limit_usd = 50
 
 # The model of the agent, Claude Haiku 4.5 by default. To use a newer model, set both
 # lines to Claude Haiku 5.5, Claude Sonnet 5.5, or Claude Opus 5.5, as
-# docs/aws-deployment.md describes. Check its tokens-per-minute quota first.
+# docs/llm-providers.md describes. Check its tokens-per-minute quota first.
 # bedrock_model_id             = "anthropic.claude-haiku-5-5"
 # bedrock_inference_profile_id = "us.anthropic.claude-haiku-5-5"
 # bedrock_model_id             = "anthropic.claude-sonnet-5-5"

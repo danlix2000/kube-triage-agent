@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create the EKS cluster of docs/aws-deployment.md with Terraform, deploy the monitoring
+# Create the EKS cluster of docs/path-c-eks-bedrock.md with Terraform, deploy the monitoring
 # stack and the agent to it, and destroy everything again.
 set -eu
 
@@ -20,7 +20,7 @@ require_tools() {
         then
             printf '  %-10s found\n' "$tool"
         else
-            printf '  %-10s missing, see the prerequisites in docs/aws-deployment.md\n' "$tool"
+            printf '  %-10s missing, see docs/prerequisites.md\n' "$tool"
             missing=1
         fi
     done
@@ -34,7 +34,7 @@ check_credentials() {
     if ! identity=$(aws sts get-caller-identity --query '[Account, Arn]' --output text 2>&1)
     then
         echo "The AWS credentials are not valid: ${identity}" >&2
-        echo "Configure them with aws configure or aws sso login, as docs/aws-deployment.md describes." >&2
+        echo "Sign in with aws configure sso or aws sso login, as docs/llm-providers.md describes." >&2
         exit 1
     fi
     echo "AWS account and identity: ${identity}"
@@ -72,7 +72,7 @@ check_pod_identity() {
     then
         echo "The agent receives AWS credentials from EKS Pod Identity."
     else
-        echo "Warning: the agent pod has no EKS Pod Identity credentials. See docs/aws-deployment.md." >&2
+        echo "Warning: the agent pod has no EKS Pod Identity credentials. See docs/troubleshooting.md." >&2
     fi
 }
 
@@ -123,7 +123,7 @@ up() {
     check_pod_identity
 
     echo
-    echo "The agent runs on EKS. docs/aws-deployment.md explains how to run the scenarios."
+    echo "The agent runs on EKS. docs/path-c-eks-bedrock.md explains how to run the scenarios."
     echo "Follow the agent with:"
     echo "  kubectl --context ${AWS_CONTEXT} --namespace ${AGENT_NAMESPACE} logs --follow deployment/${AGENT_RELEASE}"
     echo "Remove everything with: make aws-down"

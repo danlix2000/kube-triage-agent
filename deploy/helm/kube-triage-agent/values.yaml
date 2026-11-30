@@ -35,7 +35,7 @@ rbac:
 existingSecret: ""
 
 # Agent and server settings. Each maps to a KUBE_TRIAGE_ or NOTIFIERS variable that
-# docs/configuration.md describes.
+# the README describes.
 config:
   # Base URL of the Prometheus HTTP API, for example
   # http://kube-prometheus-stack-prometheus.monitoring.svc:9090. Empty skips the metrics.
@@ -51,14 +51,14 @@ config:
   # SLACK_WEBHOOK_URL from existingSecret.
   notifiers: console
 
-# LLM settings. Each maps to an LLM_ variable that docs/configuration.md describes.
+# LLM settings. Each maps to an LLM_ variable that the README describes.
 # Empty values use the default of the provider.
 llm:
   provider: ollama
   model: ""
   # Base URL of the model API. For Ollama on the host machine, use
   # http://host.docker.internal:11434 on Docker Desktop, or the address of the host on
-  # the container network on Linux, as docs/deployment.md describes.
+  # the container network on Linux, as docs/path-a-kind-ollama.md describes.
   baseUrl: ""
   region: ""
   temperature: ""

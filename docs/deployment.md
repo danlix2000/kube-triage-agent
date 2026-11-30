@@ -1,80 +1,37 @@
-# Deployment
+# Deployment reference
 
-The agent runs in Kubernetes as a single pod that the Helm chart in [deploy/helm/kube-triage-agent](../deploy/helm/kube-triage-agent) installs. Alertmanager sends alerts to its Service, and the agent reads the cluster with a read-only service account.
-
-This page covers the local kind cluster and the chart in general. [aws-deployment.md](aws-deployment.md) deploys the agent to Amazon EKS with Amazon Bedrock.
-
-## Local cluster
-
-`make up` creates the kind cluster, installs the monitoring stack, builds the image, loads it into the cluster, and installs the chart, in that order:
-
-```sh
-make up
-```
-
-The Alertmanager of the monitoring stack already sends alerts labeled `triage: enabled` to `http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager`, the Service of the chart. The agent uses Ollama on the host machine, which [Ollama on the host](#ollama-on-the-host) explains. On Linux, start the bridge in a separate terminal once the cluster exists:
-
-```sh
-make ollama-bridge
-```
-
-Apply a scenario and follow the agent:
-
-```sh
-make scenario NAME=crashloop
-make logs
-```
-
-Alertmanager sends the alert about two minutes after the scenario starts, and the report appears in the logs when the investigation finishes. A local model on a CPU can take ten minutes or more.
-
-| Target | Action |
-| --- | --- |
-| `make image` | Builds the image `kube-triage-agent:dev`. Set `AGENT_IMAGE` to use another name. |
-| `make load` | Copies the image into the nodes of the kind cluster. |
-| `make deploy` | Installs or upgrades the chart in the `kube-triage` namespace with [deploy/kind/agent-values.yaml](../deploy/kind/agent-values.yaml). A rebuilt image replaces the running pod. |
-| `make logs` | Follows the JSON logs and the console reports of the agent. |
-| `make undeploy` | Uninstalls the chart and deletes the `kube-triage` namespace. |
-| `make rbac-check` | Proves that the agent cannot read Secrets or change any resource, as [RBAC](#rbac) describes. |
-| `make ollama-bridge` | Forwards the kind network to Ollama on a Linux host, in the foreground. |
-
-`make deploy` passes `LLM_MODEL` to the agent when it is set, for example on a slower machine:
-
-```sh
-LLM_MODEL=qwen3:4b-instruct make deploy
-```
-
-`LLM_PROVIDER` selects another provider. The `fake` provider needs neither a model nor a key and returns a fixed report, which is enough to check the path from Alertmanager to the report:
-
-```sh
-LLM_PROVIDER=fake make deploy
-```
+This page describes the container image, the Helm chart, and the AWS infrastructure in detail. The guides [Path A](path-a-kind-ollama.md) and [Path C](path-c-eks-bedrock.md) use them with working defaults, so read this page when you install the agent into another cluster or change those defaults.
 
 ## Container image
 
-The [Dockerfile](../Dockerfile) builds the virtual environment with uv in a builder stage and copies it onto `python:3.12.16-slim-trixie`. The final image contains no build tools, runs as the numeric user `10001`, compiles its bytecode at build time, and writes only to `/tmp`, so it works with a read-only root filesystem. It includes every LLM provider and carries the standard OCI labels with the version, the git revision, and the build time.
+The [Dockerfile](../Dockerfile) builds the virtual environment with uv in a builder stage and copies it onto `python:3.12.16-slim-trixie`. The final image contains no build tools and no kubectl, runs as the numeric user `10001`, compiles its bytecode at build time, and writes only to `/tmp`, so it works with a read-only root filesystem. It includes every LLM provider and carries the standard OCI labels with the version, the git revision, and the build time.
 
-Each release publishes the image for amd64 and arm64 as `ghcr.io/danlix2000/kube-triage-agent`, tagged with the version, as [releasing.md](releasing.md) describes. The chart pulls this image by default. To run your own build in a cluster other than kind, push the image to a registry that the cluster can pull from and set `image.repository` and `image.tag`.
+Each release publishes the image for amd64 and arm64 as `ghcr.io/danlix2000/kube-triage-agent`, tagged with the version, as [releasing.md](releasing.md) describes. The chart pulls this image by default. To run your own build in a cluster other than kind, build it with `make image`, push it to a registry that the cluster can pull from, and set `image.repository` and `image.tag`. `AGENT_IMAGE` sets the name that `make image` builds.
 
 ## Helm chart
 
-Each release also publishes the chart to `oci://ghcr.io/danlix2000/charts/kube-triage-agent`, so you can install it without a clone of the repository:
+The chart in [deploy/helm/kube-triage-agent](../deploy/helm/kube-triage-agent) installs the agent as a single pod with a Service, a read-only service account, and a ServiceMonitor. Each release publishes it to `oci://ghcr.io/danlix2000/charts/kube-triage-agent`, so it installs without a clone of the repository:
 
 ```sh
 helm upgrade --install kube-triage-agent oci://ghcr.io/danlix2000/charts/kube-triage-agent \
   --namespace kube-triage \
-  --create-namespace
+  --create-namespace \
+  --set config.prometheusUrl=http://kube-prometheus-stack-prometheus.monitoring.svc:9090
 ```
 
-All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in [configuration.md](configuration.md), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled or invented name.
+Point the webhook receiver of your Alertmanager at `http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager`, and add the label `triage: enabled` to the alert rules that the agent should investigate. [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml) shows a complete route and receiver for the kube-prometheus-stack.
+
+All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in the [README](../README.md#configuration), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled name, and it rejects keys for sensitive values.
 
 | Value | Default | Purpose |
 | --- | --- | --- |
 | `image.repository`, `image.tag` | `ghcr.io/danlix2000/kube-triage-agent`, the app version | Image of the agent |
 | `existingSecret` | empty | Secret with the sensitive settings, as [Secrets](#secrets) describes |
-| `config.prometheusUrl` | empty | Prometheus API that the agent queries |
+| `config.prometheusUrl` | empty | Prometheus API that the agent queries. Empty skips the metrics. |
 | `config.notifiers` | `console` | Notifiers that receive each report |
 | `config.dedupCooldownMinutes`, `config.maxConcurrentInvestigations` | `30`, `2` | Deduplication and concurrency of the webhook server |
-| `llm.provider`, `llm.model`, `llm.baseUrl` | `ollama`, provider default, provider default | Model that the agent uses |
+| `config.agentMaxIterations`, `config.agentTimeoutSeconds` | `5`, `300` | Limits of the investigation loop |
+| `llm.provider`, `llm.model`, `llm.baseUrl`, `llm.region` | `ollama`, then the provider defaults | Model that the agent uses |
 | `rbac.readConfigMaps` | `false` | Also allows reading ConfigMaps |
 | `serviceMonitor.enabled` | `true` | Creates a ServiceMonitor for the Prometheus Operator |
 | `networkPolicy.enabled` | `false` | Creates a NetworkPolicy |
@@ -86,74 +43,109 @@ The pod runs as a non-root user with a read-only root filesystem, no capabilitie
 
 ### Secrets
 
-The chart never takes sensitive values. Create a Secret in the release namespace, and set `existingSecret` to its name. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or the standard AWS variables for Bedrock. For example, with the Slack URL in the `SLACK_WEBHOOK_URL` variable of your shell:
+The chart never takes sensitive values. Create a Secret in the release namespace and set `existingSecret` to its name. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. The kubelet injects them when the pod starts, so the agent itself never reads Secrets through the API, and a changed Secret takes effect after `kubectl rollout restart deployment/kube-triage-agent`. [notifications.md](notifications.md#enable-slack-in-the-cluster) walks through the Slack example.
+
+On EKS, the agent receives AWS credentials from EKS Pod Identity and needs no AWS keys in the Secret.
+
+### Webhook token
+
+When `WEBHOOK_TOKEN` is set, the webhook requires the header `Authorization: Bearer <token>`. Store the same token for the agent and for Alertmanager:
 
 ```sh
-kubectl create namespace kube-triage
+TOKEN=$(openssl rand -hex 32)
 kubectl --namespace kube-triage create secret generic kube-triage-agent \
-  --from-literal=WEBHOOK_TOKEN="$(openssl rand -hex 32)" \
-  --from-literal=SLACK_WEBHOOK_URL="$SLACK_WEBHOOK_URL"
-helm upgrade --install kube-triage-agent deploy/helm/kube-triage-agent \
-  --namespace kube-triage \
-  --set existingSecret=kube-triage-agent \
-  --set config.notifiers=console\\,slack
+  --from-literal=WEBHOOK_TOKEN="$TOKEN"
+kubectl --namespace monitoring create secret generic kube-triage-webhook \
+  --from-literal=token="$TOKEN"
 ```
 
-With `WEBHOOK_TOKEN` set, configure Alertmanager to send the token, as [server.md](server.md#authentication) shows.
+If the `kube-triage-agent` Secret already holds `SLACK_WEBHOOK_URL`, add the key to it instead of creating it again. Set `existingSecret=kube-triage-agent` on the agent release. Then mount the Secret into Alertmanager and send the token. With the kube-prometheus-stack, add this to its values. Helm replaces lists instead of merging them, so the file repeats both receivers of [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml):
+
+```yaml
+alertmanager:
+  alertmanagerSpec:
+    secrets:
+      - kube-triage-webhook
+  config:
+    receivers:
+      - name: "null"
+      - name: triage-agent
+        webhook_configs:
+          - url: http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager
+            send_resolved: true
+            http_config:
+              authorization:
+                type: Bearer
+                credentials_file: /etc/alertmanager/secrets/kube-triage-webhook/token
+```
+
+On the kind cluster, save it as `webhook-token-values.yaml` and apply it with `MONITORING_VALUES=webhook-token-values.yaml make monitoring`. The probes and the metrics endpoint need no token.
 
 ### RBAC
 
-The chart creates a ServiceAccount, a ClusterRole, and a ClusterRoleBinding. The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, ReplicaSets, Deployments, StatefulSets, and DaemonSets, in every namespace. It never includes Secrets. `rbac.readConfigMaps=true` adds read access to ConfigMaps.
+The chart creates a ServiceAccount, a ClusterRole, and a ClusterRoleBinding. The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, ReplicaSets, Deployments, StatefulSets, and DaemonSets, in every namespace. It never includes Secrets. `rbac.readConfigMaps=true` adds read access to ConfigMaps, which the built-in tools do not need.
 
 `make rbac-check` impersonates the service account with `kubectl auth can-i` and fails unless the agent can read everything its tools need and cannot read Secrets or ConfigMaps, create, update, patch, or delete any common resource, exec into or evict pods, impersonate, or escalate. It also lists every rule of the service account and fails on any verb other than `get`, `list`, and `watch`, apart from the self reviews that every authenticated user may create.
 
 ### Metrics
 
-With `serviceMonitor.enabled`, the default, the Prometheus Operator scrapes `/metrics` of the agent every 30 seconds. The chart fails when the cluster has no ServiceMonitor resource type. Set `serviceMonitor.enabled=false` on a cluster without the Prometheus Operator. [server.md](server.md#metrics) lists the metrics.
+With `serviceMonitor.enabled`, the default, the Prometheus Operator scrapes `/metrics` of the agent every 30 seconds. The chart fails when the cluster has no ServiceMonitor resource type, so set `serviceMonitor.enabled=false` on a cluster without the Prometheus Operator. [architecture.md](architecture.md#logging-and-metrics) lists the metrics.
 
 ### NetworkPolicy
 
 `networkPolicy.enabled=true` allows traffic to port 8080 only from the peers in `networkPolicy.ingressFrom`, by default the `monitoring` namespace where Alertmanager and Prometheus run. `networkPolicy.egress.enabled=true` also restricts outgoing traffic to the cluster DNS and the rules in `networkPolicy.egress.rules`, which must then allow the Kubernetes API, Prometheus, the model API, and Slack.
 
-## Ollama on the host
+## AWS infrastructure
 
-With the default `ollama` provider, the agent pod needs a URL at which it reaches Ollama on the host machine. `make deploy` finds it and sets `llm.baseUrl`. To use another URL, set `OLLAMA_URL` for `make deploy`, or set `llm.baseUrl` when you install the chart yourself.
+The Terraform configuration in [deploy/aws/terraform](../deploy/aws/terraform), which [Path C](path-c-eks-bedrock.md) applies, uses the community [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws) modules, pinned to exact versions, and creates about 65 resources:
 
-### Docker Desktop
+| Component | Configuration |
+| --- | --- |
+| VPC | Two availability zones, a private `/20` subnet per zone for the nodes, a public `/24` subnet per zone, and one NAT gateway |
+| EKS cluster | Kubernetes 1.37, the `STANDARD` support policy, a public API endpoint limited to `allowed_cidrs`, the audit and authenticator logs with 7 days of retention, and Secrets encrypted with a KMS key |
+| Add-ons | VPC CNI, kube-proxy, CoreDNS, and the EKS Pod Identity Agent |
+| Node group | One managed node group of two Spot nodes with 2 vCPUs and 4 GiB each, six instance types to choose from, encrypted 20 GiB gp3 root volumes, and IMDSv2 only |
+| IAM | The role of the agent, its Bedrock policy, and the Pod Identity association with the service account of the agent |
+| ECR | The repository `kube-triage-agent` with scan on push, immutable tags, and a lifecycle policy that keeps the last 10 images |
+| AWS Budgets | A monthly budget for the whole account that emails `budget_email` when the actual spend exceeds `budget_limit_usd`, created only when `budget_email` is set |
 
-Docker Desktop on macOS, Windows, and Linux resolves `host.docker.internal` to the host, also inside the pods of a kind cluster. `make deploy` detects Docker Desktop and uses `http://host.docker.internal:11434`. Ollama needs no change.
+Every resource carries the tags `Project=kube-triage-agent`, `Environment=demo`, `ManagedBy=terraform`, and `Repository=github.com/danlix2000/kube-triage-agent`, plus any tags in the `tags` variable. The nodes run in private subnets without public addresses, every Service is of type `ClusterIP`, and no load balancer is created.
 
-### Linux
+### Trade-offs
 
-With Docker Engine on Linux, the pods reach the host at the gateway address of the `kind` Docker network, for example `172.18.0.1`. `make deploy` reads the address with `docker network inspect kind` and uses `http://<gateway>:11434`. Ollama listens only on `127.0.0.1` by default, so it does not answer on that address, and `make deploy` warns about it. Either option makes it reachable.
+These choices keep the cost low for a demo cluster. Change them for a cluster that has to stay up.
 
-Forward the gateway address to Ollama with socat, without a change to Ollama. The bridge runs in the foreground until you press Ctrl+C, and needs the cluster to exist:
+- **One NAT gateway.** A NAT gateway per zone would cost about USD 0.05 more per hour. With one gateway, the nodes in the other zone lose outbound access while the zone of the gateway is down, which stops image pulls and calls to Bedrock.
+- **Spot nodes.** Spot instances cost about a third of on-demand instances, but AWS can reclaim them with two minutes of notice. The node group then starts a replacement. Prometheus keeps its data in an `emptyDir` volume and loses it with the node, and the agent forgets which alerts it has already investigated.
+- **Public API endpoint.** The endpoint is public so that you need no VPN, but it answers only the CIDR blocks in `allowed_cidrs`.
+- **Control plane logs.** Only the audit and authenticator logs are enabled, for 7 days. The audit log shows that the agent only reads.
+- **Kubernetes version.** EKS supports 1.37 in standard support until December 1, 2027, as the [EKS version calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html) lists. With the `STANDARD` support policy, EKS then upgrades the cluster to the next version instead of moving it to extended support, which costs USD 0.60 instead of USD 0.10 per hour.
 
-```sh
-make ollama-bridge
-```
+### Terraform state in Amazon S3
 
-The target finds the gateway with `docker network inspect`, checks that socat is installed and prints the install command if it is not, and exits without a bridge when Ollama already answers on the gateway address. Install socat on Debian and Ubuntu with:
-
-```sh
-sudo apt install socat
-```
-
-Or let Ollama listen on all addresses permanently, through an override of its systemd service:
-
-```sh
-sudo systemctl edit ollama
-```
-
-Add these lines, save, and restart Ollama:
-
-```ini
-[Service]
-Environment="OLLAMA_HOST=0.0.0.0:11434"
-```
+Terraform keeps its state in `deploy/aws/terraform/terraform.tfstate` on your machine. To share the state or keep it safe, store it in S3. Create a versioned bucket once:
 
 ```sh
-sudo systemctl restart ollama
+BUCKET="kube-triage-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+aws s3api create-bucket --bucket "$BUCKET" --region us-east-1
+aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
 ```
 
-Ollama then also accepts connections from other machines on your network. Block port 11434 for them with a firewall, or use the bridge instead. A firewall can also block the pods, which [troubleshooting.md](troubleshooting.md) covers.
+Outside `us-east-1`, add `--create-bucket-configuration LocationConstraint=YOUR_REGION` to `create-bucket`, with your region in place of `YOUR_REGION`. Then add a backend configuration and move the state into the bucket:
+
+```sh
+cat > deploy/aws/terraform/backend.tf <<EOF
+terraform {
+  backend "s3" {
+    bucket       = "${BUCKET}"
+    key          = "kube-triage-agent/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+EOF
+terraform -chdir=deploy/aws/terraform init -migrate-state
+```
+
+Terraform asks whether to copy the existing state to the new backend. Answer `yes`. `use_lockfile` locks the state with a lock file in the bucket, so no DynamoDB table is needed. Delete the bucket only after `make aws-down` has finished.
