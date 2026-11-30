@@ -19,6 +19,9 @@ classifiers = [
 dependencies = [
     "httpx>=0.29.0",
     "kubernetes>=37.0.3",
+    "langchain-core>=1.8.5",
+    "langchain-ollama>=1.2.0",
+    "langgraph>=1.2.24",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "typer>=0.29.3",
@@ -30,6 +33,17 @@ Issues = "https://github.com/danlix2000/kube-triage-agent/issues"
 
 [project.scripts]
 kube-triage = "kube_triage_agent.cli:app"
+
+[project.optional-dependencies]
+anthropic = [
+    "langchain-anthropic>=1.7.13",
+]
+bedrock = [
+    "langchain-aws>=1.10.0",
+]
+openai = [
+    "langchain-openai>=1.8.5",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
@@ -76,6 +90,11 @@ warn_unreachable = true
 plugins = ["pydantic.mypy"]
 # The kubeconfig loaders of the kubernetes client have no type annotations.
 untyped_calls_exclude = ["kubernetes.config"]
+
+[[tool.mypy.overrides]]
+# botocore ships no type information. It is only used to configure Bedrock timeouts.
+module = ["botocore.*"]
+ignore_missing_imports = true
 
 [tool.pytest]
 minversion = "9.0"

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     prometheus_url: str | None = None
     prometheus_timeout_seconds: float = Field(default=10.0, gt=0, le=300)
     max_tool_output_chars: int = Field(default=DEFAULT_MAX_TOOL_OUTPUT_CHARS, ge=500)
+    agent_max_iterations: int = Field(default=5, ge=1, le=20)
+    agent_timeout_seconds: float = Field(default=300.0, gt=0, le=3600)
 
     @field_validator("kube_context", "prometheus_url", mode="before")
     @classmethod

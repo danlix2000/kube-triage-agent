@@ -254,3 +254,62 @@ def replica_set(
         ),
         status=k8s.V1ReplicaSetStatus(replicas=replicas, ready_replicas=0),
     )
+
+
+def configure_crashloop(core: Any, apps: Any) -> None:
+    """Make the mocked APIs describe the payments-api crash loop."""
+    core.read_namespaced_pod.return_value = crashloop_pod()
+    core.list_namespaced_event.return_value = k8s.CoreV1EventList(
+        items=[
+            event(
+                "BackOff",
+                "Back-off restarting failed container payments-api",
+                last_seen=minutes_ago(1),
+                count=5,
+            )
+        ]
+    )
+
+    def logs(name: str, namespace: str, **kwargs: Any) -> str:
+        if kwargs.get("previous"):
+            raise api_error(400, 'previous terminated container "payments-api" not found')
+        return (
+            "payments-api starting\nfatal: required environment variable DATABASE_URL is not set\n"
+        )
+
+    core.read_namespaced_pod_log.side_effect = logs
+    core.read_node.return_value = k8s.V1Node(metadata=k8s.V1ObjectMeta(name="kube-triage-worker"))
+    apps.read_namespaced_replica_set.return_value = replica_set(
+        "payments-api-7fd767d755", "1", "busybox:1.38.0"
+    )
+    apps.read_namespaced_deployment.return_value = deployment(revision="1")
+    apps.list_namespaced_replica_set.return_value = k8s.V1ReplicaSetList(
+        items=[replica_set("payments-api-7fd767d755", "1", "busybox:1.38.0", replicas=1)]
+    )
+
+
+def alert(
+    alertname: str = "ContainerCrashLooping",
+    pod: str | None = "payments-api-7fd767d755-fxhq5",
+    **extra_labels: str,
+) -> dict[str, Any]:
+    """An alert as Alertmanager sends it in a webhook."""
+    labels = {
+        "alertname": alertname,
+        "namespace": "demo",
+        "container": "payments-api",
+        "severity": "critical",
+        "triage": "enabled",
+        **extra_labels,
+    }
+    if pod is not None:
+        labels["pod"] = pod
+    return {
+        "status": "firing",
+        "labels": labels,
+        "annotations": {"summary": "Container payments-api is crash looping."},
+        "startsAt": "2026-11-30T11:58:00.123456789Z",
+        "endsAt": "0001-01-01T00:00:00Z",
+        "generatorURL": "http://prometheus/graph",
+        "fingerprint": "3c4c7a5b6f2f1e0d",
+    }

@@ -1,5 +1,8 @@
 """Tests for the kube-triage command line interface."""
 
+import json
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,7 +15,16 @@ from kube_triage_agent.evidence import EvidenceItem
 from kube_triage_agent.k8s import KubeConfigError
 from kube_triage_agent.k8s.models import PodLogs
 from kube_triage_agent.results import ErrorKind, ToolError
-from tests.builders import make_clients
+from tests.builders import configure_crashloop, make_clients
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep the environment and any local .env file from changing the CLI settings."""
+    for name in list(os.environ):
+        if name.startswith(("KUBE_TRIAGE_", "LLM_")):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.mark.parametrize("args", [["--version"], ["version"]])
@@ -110,3 +122,51 @@ def test_inspect_requires_namespace_and_pod() -> None:
     result = CliRunner().invoke(app, ["inspect", "--pod", "web-1"])
 
     assert result.exit_code != 0
+
+
+def test_investigate_runs_the_agent_with_the_fake_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clients, core, apps = make_clients()
+    configure_crashloop(core, apps)
+    monkeypatch.setattr(cli, "load_clients", lambda settings: clients)
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+
+    result = CliRunner().invoke(
+        app, ["investigate", "-n", "demo", "-p", "payments-api-7fd767d755-fxhq5"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "Triage report: ManualInvestigation on demo/payments-api-7fd767d755-fxhq5" in result.output
+    )
+    assert "Category: unknown   Confidence: low" in result.output
+    assert "Suggested commands (not executed by the agent)" in result.output
+    assert "using fake/fake with prompt v1" in result.output
+
+
+def test_investigate_prints_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    clients, core, apps = make_clients()
+    configure_crashloop(core, apps)
+    monkeypatch.setattr(cli, "load_clients", lambda settings: clients)
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+
+    result = CliRunner().invoke(
+        app,
+        ["investigate", "-n", "demo", "-p", "payments-api-7fd767d755-fxhq5", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["incident"]["pod"] == "payments-api-7fd767d755-fxhq5"
+    assert report["metadata"]["generated_by"] == "llm"
+
+
+def test_investigate_rejects_invalid_llm_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    result = CliRunner().invoke(app, ["investigate", "-n", "demo", "-p", "web-1"])
+
+    assert result.exit_code == 2
+    assert "LLM_MODEL is required" in result.output

@@ -11,6 +11,7 @@ This guide creates a local Kubernetes cluster with kind, installs the Prometheus
 | kubectl | Talks to the cluster | [Install kubectl](https://kubernetes.io/docs/tasks/tools/) |
 | Helm 3.8 or later | Installs the monitoring stack from an OCI registry | [Install Helm](https://helm.sh/docs/intro/install/) |
 | uv | Manages the Python environment | [Install uv](https://docs.astral.sh/uv/getting-started/installation/) |
+| Ollama | Runs the local model of the triage agent | [Download Ollama](https://ollama.com/download) |
 | GNU Make | Runs the commands in this guide | Included with the Xcode Command Line Tools on macOS and available from the package manager on Linux |
 
 Give Docker at least 2 CPUs and 6 GB of memory. The cluster with the monitoring stack uses about 3.5 GB. On macOS, set these limits in the Docker Desktop resource settings.
@@ -137,6 +138,31 @@ KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 \
 ```
 
 Without `KUBE_TRIAGE_PROMETHEUS_URL`, the command skips the metrics. Run `uv run kube-triage inspect --help` for all options, and see [configuration.md](configuration.md) for the environment variables.
+
+## Run the triage agent
+
+`kube-triage investigate` runs the full agent on a pod and prints its triage report. By default it uses a local model through [Ollama](https://ollama.com). Download the default model once:
+
+```sh
+ollama pull qwen3:8b
+```
+
+On a machine without a GPU or with less than 16 GB of memory, use the smaller model instead:
+
+```sh
+ollama pull qwen3:4b-instruct
+export LLM_MODEL=qwen3:4b-instruct
+```
+
+Run the agent against the pod of a scenario, replacing the pod name with the one from `kubectl get pods` as before. `--alert-name` selects the evidence that the agent gathers first, as it would for the matching alert:
+
+```sh
+KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 \
+  uv run kube-triage investigate --context kind-kube-triage --namespace demo \
+  --pod payments-api-7fd767d755-fxhq5 --alert-name ContainerCrashLooping
+```
+
+Add `--json` to print the report as JSON and `--verbose` to log the progress of the agent. On a slow CPU, a local model can take several minutes per request. If the report says that the investigation stopped at the time limit, raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS`. To use a hosted model instead, set `LLM_PROVIDER` as described in [agent.md](agent.md).
 
 ## Delete the cluster
 

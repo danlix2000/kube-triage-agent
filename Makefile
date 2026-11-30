@@ -8,7 +8,7 @@ help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
 
 install: ## Create the virtual environment and install all dependencies from uv.lock
-	uv sync --locked
+	uv sync --locked --all-extras
 
 hooks: ## Install the pre-commit git hooks
 	uv run --locked pre-commit install

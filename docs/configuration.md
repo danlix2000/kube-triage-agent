@@ -1,12 +1,12 @@
 # Configuration
 
-kube-triage-agent reads all configuration from environment variables with the prefix `KUBE_TRIAGE_`. It also reads a `.env` file in the current directory, and values from the environment take precedence over the file. [.env.example](../.env.example) lists every variable with its default.
+kube-triage-agent reads all configuration from environment variables: agent settings use the prefix `KUBE_TRIAGE_` and LLM settings use the prefix `LLM_`. It also reads a `.env` file in the current directory, and values from the environment take precedence over the file. [.env.example](../.env.example) lists every variable with its default.
 
 ```sh
 cp .env.example .env
 ```
 
-## Variables
+## Agent variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -16,6 +16,23 @@ cp .env.example .env
 | `KUBE_TRIAGE_PROMETHEUS_URL` | unset | Base URL of the Prometheus HTTP API, such as `http://localhost:9090`. When unset, the agent skips the Prometheus metrics. |
 | `KUBE_TRIAGE_PROMETHEUS_TIMEOUT_SECONDS` | `10` | Timeout for each Prometheus query. |
 | `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS` | `8000` | Maximum size in characters of each tool output. Longer output is truncated with a marker that states how many characters were removed. The minimum is 500. |
+| `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` | `5` | Maximum number of model turns in the investigation loop, from 1 to 20. |
+| `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `300` | Time budget of the investigation loop. The report is written after the loop ends. |
+
+## LLM variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LLM_PROVIDER` | `ollama` | `ollama`, `bedrock`, `anthropic`, `openai`, or `fake`. See [agent.md](agent.md) for each provider. |
+| `LLM_MODEL` | provider default | `qwen3:8b` for ollama, `claude-opus-5-5` for anthropic, and `anthropic.claude-opus-5-5` for bedrock. Required for openai. Use `qwen3:4b-instruct` with ollama on slower machines. |
+| `LLM_BASE_URL` | provider default | Base URL of the model API. Ollama defaults to `http://localhost:11434`. Set it to the endpoint of any OpenAI compatible server. |
+| `LLM_REGION` | AWS configuration | AWS region for bedrock. |
+| `LLM_TEMPERATURE` | model default | Sampling temperature from 0 to 2. Current Claude models reject sampling parameters, so leave it unset for anthropic and bedrock. |
+| `LLM_THINKING` | `false` | Thinking mode of the model, for ollama. It is off by default to keep CPU-only machines fast. Hybrid models such as `qwen3:8b` then answer without reasoning. Thinking-only models such as `qwen3:4b` reason in any case, which makes them slower. |
+| `LLM_TIMEOUT_SECONDS` | `300` | Timeout of each model request. |
+| `LLM_MAX_TOKENS` | provider default | Maximum output tokens per request: 4096 for ollama and openai, 16000 for anthropic and bedrock. |
+| `LLM_CONTEXT_WINDOW` | `8192` | Context window in tokens that Ollama allocates for the model. The agent keeps the investigation small enough to fit, so a larger window uses more memory and allows longer investigations. |
+| `LLM_API_KEY` | unset | API key for anthropic and openai. When unset, the standard `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` variable is used. Bedrock uses the standard AWS credentials. |
 
 Invalid values, such as a Prometheus URL without `http://` or `https://`, stop the agent with an error that names the variable.
 

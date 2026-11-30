@@ -1,0 +1,3 @@
+Your previous reply could not be used as the triage report: $error
+
+Reply again with only the JSON object in the requested format, and no other text.
