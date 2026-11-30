@@ -416,13 +416,52 @@ aws iam delete-policy --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/kube-triag
 
 ### Through Alertmanager
 
-This test posts an alert straight to Alertmanager, which routes it to the agent like any other alert. It checks the route, the agent, the model, and the notifiers within a minute, without waiting for a rule. With the port-forward to Alertmanager of [Verify](#verify) running, post an alert about the pod of the agent itself:
+This test posts an alert straight to Alertmanager, which routes it to the agent like any other alert. It checks the route, the agent, the model, and the notifiers within a minute, without waiting for a rule.
+
+Create a small test pod for the alert to name. It runs as a non-root user with a read-only root filesystem, so it also starts in namespaces that enforce the restricted Pod Security level, and it writes a single log line, so the investigation stays short:
 
 ```sh
-AGENT_POD=$(kubectl --namespace kube-triage get pods \
-  --selector app.kubernetes.io/name=kube-triage-agent --output jsonpath='{.items[0].metadata.name}')
+kubectl create namespace kube-triage-test
+kubectl --namespace kube-triage-test apply -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: triage-test
+  labels:
+    app.kubernetes.io/name: triage-test
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: triage-test
+      image: busybox:1.38.0
+      command: ["sh", "-c", "echo 'triage test pod started' && sleep 3600"]
+      resources:
+        requests:
+          cpu: 5m
+          memory: 8Mi
+        limits:
+          memory: 16Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+EOF
+kubectl --namespace kube-triage-test wait pod/triage-test --for=condition=Ready --timeout=2m
+```
+
+kubectl prints `namespace/kube-triage-test created`, `pod/triage-test created`, and `pod/triage-test condition met`. The pod lives in its own namespace, so the test also confirms that the route receives alerts from namespaces other than that of the AlertmanagerConfig. If you limited `alertmanagerConfig.matchers` to some namespaces, create the pod in one of them instead.
+
+With the port-forward to Alertmanager of [Verify](#verify) running, post an alert about the test pod:
+
+```sh
 curl --silent --show-error --header 'Content-Type: application/json' \
-  --data "[{\"labels\": {\"alertname\": \"KubeTriageTestAlert\", \"namespace\": \"kube-triage\", \"pod\": \"${AGENT_POD}\", \"severity\": \"info\", \"triage\": \"enabled\"}, \"annotations\": {\"summary\": \"Test alert for kube-triage-agent\"}}]" \
+  --data '[{"labels": {"alertname": "KubeTriageTestAlert", "namespace": "kube-triage-test", "pod": "triage-test", "severity": "info", "triage": "enabled"}, "annotations": {"summary": "Test alert for kube-triage-agent"}}]' \
   http://localhost:9093/api/v2/alerts
 ```
 
@@ -432,7 +471,15 @@ curl --silent --show-error --header 'Content-Type: application/json' \
 kubectl --namespace kube-triage logs --follow deployment/kube-triage-agent
 ```
 
-About 10 seconds later, the log shows `Alert queued for investigation` with `"alert_name": "KubeTriageTestAlert"`, and when the investigation finishes, the report and `Notification sent` for each notifier. The pod is healthy, so the report usually finds no root cause. A report followed by `Notification sent` confirms the flow, whether the model or the evidence fallback wrote it. The test alert resolves on its own after 5 minutes.
+About 10 seconds later, the log shows `Alert queued for investigation` with `"alert_name": "KubeTriageTestAlert"` and `"target": "kube-triage-test/triage-test"`, and when the investigation finishes, the report and `Notification sent` for each notifier. The test pod is healthy, so the report usually finds no root cause. A report followed by `Notification sent` confirms the flow, whether the model or the evidence fallback wrote it.
+
+After the report has arrived, delete the test pod with its namespace:
+
+```sh
+kubectl delete namespace kube-triage-test
+```
+
+kubectl prints `namespace "kube-triage-test" deleted`. The test alert resolves on its own after 5 minutes, and the agent skips resolved alerts.
 
 ### Through a failing workload
 
