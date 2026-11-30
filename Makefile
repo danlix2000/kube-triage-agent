@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install hooks lint format test check-style \
+.PHONY: help install hooks lint format test coverage check-style chart-check \
 	prereqs cluster monitoring prometheus alertmanager grafana clean \
 	scenarios scenario scenario-reset run send-test-alert \
 	image load deploy logs undeploy up rbac-check ollama-bridge
@@ -26,8 +26,14 @@ format: ## Format the code and apply safe lint fixes with ruff
 test: ## Run the test suite with pytest
 	uv run --locked pytest
 
+coverage: ## Run the test suite with a coverage report in the terminal and in coverage.xml
+	uv run --locked pytest --cov --cov-report=term --cov-report=xml
+
 check-style: ## Check text files for forbidden dashes and semicolons
 	uv run --locked python scripts/check_style.py
+
+chart-check: ## Lint the Helm chart and validate its rendered manifests with kubeconform
+	@sh scripts/chart_check.sh
 
 prereqs: ## Check that docker, kind, kubectl, helm, and uv are installed
 	@sh scripts/prereqs.sh

@@ -1,0 +1,20 @@
+# Minimal overlay of values.yaml for the end-to-end test. It keeps the Prometheus Operator,
+# Prometheus, Alertmanager, kube-state-metrics, and the kubelet metrics that the agent
+# queries, and removes every other component. Shorter scrape and evaluation intervals make
+# the demo alerts fire sooner.
+grafana:
+  enabled: false
+
+defaultRules:
+  create: false
+
+kubeApiServer:
+  enabled: false
+
+coreDns:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s

@@ -37,20 +37,28 @@ ollama_url() {
 
 deploy() {
     require_cluster
-    url=$(ollama_url)
-    echo "The agent reaches Ollama at ${url}."
-    if [ -z "${OLLAMA_URL:-}" ] && ! is_docker_desktop && ! ollama_answers "$url"
-    then
-        echo "Warning: Ollama does not answer on ${url}. Run make ollama-bridge in a separate" >&2
-        echo "terminal, or let Ollama listen on all addresses, as docs/deployment.md describes." >&2
-        echo "Until then, the agent writes its reports from the evidence without the model." >&2
-    fi
-
+    provider="${LLM_PROVIDER:-ollama}"
     set -- \
         --values deploy/kind/agent-values.yaml \
         --set-string "image.repository=${AGENT_IMAGE%:*}" \
         --set-string "image.tag=${AGENT_IMAGE##*:}" \
-        --set-string "llm.baseUrl=${url}"
+        --set-string "llm.provider=${provider}"
+
+    if [ "$provider" = ollama ]
+    then
+        url=$(ollama_url)
+        echo "The agent reaches Ollama at ${url}."
+        if [ -z "${OLLAMA_URL:-}" ] && ! is_docker_desktop && ! ollama_answers "$url"
+        then
+            echo "Warning: Ollama does not answer on ${url}. Run make ollama-bridge in a separate" >&2
+            echo "terminal, or let Ollama listen on all addresses, as docs/deployment.md describes." >&2
+            echo "Until then, the agent writes its reports from the evidence without the model." >&2
+        fi
+        set -- "$@" --set-string "llm.baseUrl=${url}"
+    else
+        echo "The agent uses the ${provider} LLM provider."
+    fi
+
     if [ -n "${LLM_MODEL:-}" ]
     then
         set -- "$@" --set-string "llm.model=${LLM_MODEL}"

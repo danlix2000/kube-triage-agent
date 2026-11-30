@@ -1,0 +1,88 @@
+name: E2E
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  KUBE_CONTEXT: kind-kube-triage
+
+jobs:
+  crashloop:
+    name: Crashloop investigation
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          install_only: true
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      # Each kind node runs its own kubelet and kube-proxy, and the default inotify limits
+      # are too low for several nodes, which then fail with too many open files.
+      - name: Raise the inotify limits for the kind nodes
+        run: sudo sysctl --write fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+
+      - name: Create the kind cluster
+        run: make cluster
+
+      - name: Install the monitoring stack with minimal values
+        env:
+          MONITORING_VALUES: deploy/monitoring/e2e-values.yaml
+        run: make monitoring
+
+      - name: Build the agent image and load it into the cluster
+        run: |
+          make image
+          make load
+
+      - name: Deploy the agent with the fake LLM provider
+        env:
+          LLM_PROVIDER: fake
+        run: make deploy
+
+      - name: Apply the crashloop scenario
+        run: make scenario NAME=crashloop
+
+      - name: Wait for the agent to complete an investigation
+        run: sh scripts/wait_for_investigation.sh ContainerCrashLooping 600
+
+      - name: Show the agent logs
+        if: ${{ !cancelled() }}
+        run: kubectl --context "$KUBE_CONTEXT" --namespace kube-triage logs deployment/kube-triage-agent
+
+      - name: Show the cluster state
+        if: ${{ failure() }}
+        run: |
+          kubectl --context "$KUBE_CONTEXT" get pods --all-namespaces --output wide
+          kubectl --context "$KUBE_CONTEXT" get events --all-namespaces --sort-by .lastTimestamp
+          echo "Alerts in Prometheus:"
+          kubectl --context "$KUBE_CONTEXT" get --raw \
+            "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/alerts"
+          echo
+          echo "Alerts in Alertmanager:"
+          kubectl --context "$KUBE_CONTEXT" get --raw \
+            "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts"

@@ -2,13 +2,12 @@
 
 # Container image of kube-triage-agent. The builder stage creates the virtual environment
 # with uv, and the final stage copies only that environment onto a slim Python base, so
-# the image contains neither uv, the source tree, nor build caches.
-
-ARG PYTHON_IMAGE=python:3.12.16-slim-trixie
+# the image contains neither uv, the source tree, nor build caches. Both stages name the
+# Python base image in full so that Dependabot can update it.
 
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
-FROM ${PYTHON_IMAGE} AS builder
+FROM python:3.12.16-slim-trixie AS builder
 
 COPY --from=uv /uv /usr/local/bin/uv
 
@@ -33,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --all-extras --no-editable
 
 
-FROM ${PYTHON_IMAGE}
+FROM python:3.12.16-slim-trixie
 
 ARG VERSION=0.1.0
 ARG REVISION=unknown

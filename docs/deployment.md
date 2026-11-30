@@ -41,13 +41,27 @@ Alertmanager sends the alert about two minutes after the scenario starts, and th
 LLM_MODEL=qwen3:4b-instruct make deploy
 ```
 
+`LLM_PROVIDER` selects another provider. The `fake` provider needs neither a model nor a key and returns a fixed report, which is enough to check the path from Alertmanager to the report:
+
+```sh
+LLM_PROVIDER=fake make deploy
+```
+
 ## Container image
 
 The [Dockerfile](../Dockerfile) builds the virtual environment with uv in a builder stage and copies it onto `python:3.12.16-slim-trixie`. The final image contains no build tools, runs as the numeric user `10001`, compiles its bytecode at build time, and writes only to `/tmp`, so it works with a read-only root filesystem. It includes every LLM provider and carries the standard OCI labels with the version, the git revision, and the build time.
 
-For a cluster other than kind, push the image to a registry that the cluster can pull from and set `image.repository` and `image.tag`.
+Each release publishes the image for amd64 and arm64 as `ghcr.io/danlix2000/kube-triage-agent`, tagged with the version, as [releasing.md](releasing.md) describes. The chart pulls this image by default. To run your own build in a cluster other than kind, push the image to a registry that the cluster can pull from and set `image.repository` and `image.tag`.
 
 ## Helm chart
+
+Each release also publishes the chart to `oci://ghcr.io/danlix2000/charts/kube-triage-agent`, so you can install it without a clone of the repository:
+
+```sh
+helm upgrade --install kube-triage-agent oci://ghcr.io/danlix2000/charts/kube-triage-agent \
+  --namespace kube-triage \
+  --create-namespace
+```
 
 All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in [configuration.md](configuration.md), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled or invented name.
 

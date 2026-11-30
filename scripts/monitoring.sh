@@ -9,13 +9,21 @@ CHART_VERSION="94.2.1"
 
 require_cluster
 
+# MONITORING_VALUES names an extra values file that overrides values.yaml, for example
+# deploy/monitoring/e2e-values.yaml.
+set -- --values deploy/monitoring/values.yaml
+if [ -n "${MONITORING_VALUES:-}" ]
+then
+    set -- "$@" --values "$MONITORING_VALUES"
+fi
+
 echo "Installing kube-prometheus-stack ${CHART_VERSION} into the ${MONITORING_NAMESPACE} namespace."
 helm upgrade --install "$MONITORING_RELEASE" "$CHART" \
     --version "$CHART_VERSION" \
     --kube-context "$KUBE_CONTEXT" \
     --namespace "$MONITORING_NAMESPACE" \
     --create-namespace \
-    --values deploy/monitoring/values.yaml \
+    "$@" \
     --wait \
     --timeout 10m
 

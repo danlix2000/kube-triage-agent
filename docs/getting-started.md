@@ -47,6 +47,12 @@ The values keep resource requests small and disable the components that the demo
 - Scraping of etcd, the controller manager, the scheduler, and kube-proxy, which listen only on localhost inside kind nodes
 - Node exporter, because kind nodes are containers and node exporter would report the host machine
 
+Set `MONITORING_VALUES` to an extra values file that overrides `deploy/monitoring/values.yaml`. The end-to-end test uses `deploy/monitoring/e2e-values.yaml`, which also removes Grafana and the default rules and scrapes more often:
+
+```sh
+MONITORING_VALUES=deploy/monitoring/e2e-values.yaml make monitoring
+```
+
 Check that every pod in the namespace is ready:
 
 ```sh
