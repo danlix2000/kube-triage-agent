@@ -213,14 +213,4 @@ This deletes the kind cluster and everything running in it.
 
 ## Troubleshooting
 
-[troubleshooting.md](troubleshooting.md) covers problems with the agent in the cluster, such as a pod that cannot reach Ollama.
-
-### kubectl reports a TLS handshake timeout
-
-If `make cluster` creates the nodes but kubectl then fails with `net/http: TLS handshake timeout`, something on the host is blocking traffic to the Docker network that kind uses. VPN clients with a firewall or kill switch commonly cause this. Find the subnet of the network:
-
-```sh
-docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
-```
-
-Allow the IPv4 subnet in the VPN client, or disconnect the VPN, and run `make cluster` again.
+[troubleshooting.md](troubleshooting.md) covers problems with creating the kind cluster and with the agent in the cluster, such as a pod that cannot reach Ollama.

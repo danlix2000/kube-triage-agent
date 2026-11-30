@@ -1,6 +1,16 @@
 # Troubleshooting
 
-[getting-started.md](getting-started.md#troubleshooting) covers problems with creating the kind cluster. This page covers the agent in the cluster.
+This page covers problems with the local kind cluster and with the agent in the cluster.
+
+## kubectl reports a TLS handshake timeout
+
+If `make cluster` creates the nodes but kubectl then fails with `net/http: TLS handshake timeout`, something on the host is blocking traffic to the Docker network that kind uses. VPN clients with a firewall or kill switch commonly cause this. Find the subnet of the network:
+
+```sh
+docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+```
+
+Allow the IPv4 subnet in the VPN client, or disconnect the VPN, and run `make cluster` again.
 
 ## The agent cannot reach Ollama
 
@@ -51,7 +61,7 @@ If the request times out, allow the subnet of the kind network to reach port 114
 sudo ufw allow from "$(docker network inspect kind --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' | grep -v : | head -n 1)" to any port 11434 proto tcp
 ```
 
-VPN clients with a kill switch can block the same traffic, as described in [getting-started.md](getting-started.md#kubectl-reports-a-tls-handshake-timeout).
+VPN clients with a kill switch can block the same traffic, as described in [kubectl reports a TLS handshake timeout](#kubectl-reports-a-tls-handshake-timeout).
 
 ## No report appears
 
