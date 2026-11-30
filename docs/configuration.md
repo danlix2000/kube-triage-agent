@@ -1,6 +1,6 @@
 # Configuration
 
-kube-triage-agent reads all configuration from environment variables: agent settings use the prefix `KUBE_TRIAGE_` and LLM settings use the prefix `LLM_`. It also reads a `.env` file in the current directory, and values from the environment take precedence over the file. [.env.example](../.env.example) lists every variable with its default.
+kube-triage-agent reads all configuration from environment variables: agent and server settings use the prefix `KUBE_TRIAGE_`, LLM settings use the prefix `LLM_`, and the webhook token and the notifiers use the names `WEBHOOK_TOKEN`, `NOTIFIERS`, and `SLACK_WEBHOOK_URL`. It also reads a `.env` file in the current directory, and values from the environment take precedence over the file. [.env.example](../.env.example) lists every variable with its default.
 
 ```sh
 cp .env.example .env
@@ -18,6 +18,20 @@ cp .env.example .env
 | `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS` | `8000` | Maximum size in characters of each tool output. Longer output is truncated with a marker that states how many characters were removed. The minimum is 500. |
 | `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` | `5` | Maximum number of model turns in the investigation loop, from 1 to 20. |
 | `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `300` | Time budget of the investigation loop. The report is written after the loop ends. |
+
+## Server variables
+
+These variables configure `kube-triage serve`, described in [server.md](server.md).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `KUBE_TRIAGE_SERVER_HOST` | `127.0.0.1` | Address that the server listens on. Use `0.0.0.0` in a container. |
+| `KUBE_TRIAGE_SERVER_PORT` | `8080` | Port that the server listens on. |
+| `KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES` | `30` | An alert with the same fingerprint as an alert queued within this time is skipped. `0` turns deduplication off. |
+| `KUBE_TRIAGE_MAX_CONCURRENT_INVESTIGATIONS` | `2` | Maximum number of investigations that run at the same time, from 1 to 32. |
+| `WEBHOOK_TOKEN` | unset | When set, the webhook requires the header `Authorization: Bearer <token>`. |
+| `NOTIFIERS` | `console` | Comma separated list of notifiers: `console` and `slack`. |
+| `SLACK_WEBHOOK_URL` | unset | URL of the Slack incoming webhook. Required when `NOTIFIERS` includes `slack`. Treat it as a secret. |
 
 ## LLM variables
 

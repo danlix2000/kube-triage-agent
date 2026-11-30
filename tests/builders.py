@@ -1,4 +1,4 @@
-"""Builders for Kubernetes client objects and mocked API clients used in tests."""
+"""Builders for Kubernetes objects, mocked API clients, alerts, and reports used in tests."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -8,6 +8,14 @@ from unittest.mock import NonCallableMagicMock, create_autospec
 from kubernetes import client as k8s
 from kubernetes.client.exceptions import ApiException
 
+from kube_triage_agent.agent import (
+    Confidence,
+    RootCauseCategory,
+    SuggestedCommand,
+    TriageReport,
+    parse_alert,
+)
+from kube_triage_agent.agent.models import KeyEvidence, ReportMetadata
 from kube_triage_agent.k8s import K8sClients
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
@@ -285,6 +293,33 @@ def configure_crashloop(core: Any, apps: Any) -> None:
     apps.read_namespaced_deployment.return_value = deployment(revision="1")
     apps.list_namespaced_replica_set.return_value = k8s.V1ReplicaSetList(
         items=[replica_set("payments-api-7fd767d755", "1", "busybox:1.38.0", replicas=1)]
+    )
+
+
+def triage_report(raw_alert: dict[str, Any] | None = None, **metadata: Any) -> TriageReport:
+    """A report for the payments-api crash loop, as the model writes it."""
+    return TriageReport(
+        summary="payments-api exits on start because DATABASE_URL is not set.",
+        probable_root_cause="The payments-api Deployment does not define DATABASE_URL.",
+        root_cause_category=RootCauseCategory.MISSING_CONFIG,
+        confidence=Confidence.HIGH,
+        key_evidence=[
+            KeyEvidence(
+                source="pod_logs",
+                detail="fatal: required environment variable DATABASE_URL is not set",
+            )
+        ],
+        remediation_steps=["Add DATABASE_URL to the payments-api container environment."],
+        suggested_commands=[
+            SuggestedCommand(
+                command="kubectl -n demo describe deployment payments-api",
+                purpose="Show the environment of the container.",
+            )
+        ],
+        incident=parse_alert(raw_alert or alert()),
+        metadata=ReportMetadata(
+            generated_by="llm", llm="fake/fake", prompt_version="v1", **metadata
+        ),
     )
 
 

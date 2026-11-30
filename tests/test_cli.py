@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import uvicorn
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from kube_triage_agent import __version__, cli
@@ -17,12 +19,14 @@ from kube_triage_agent.k8s.models import PodLogs
 from kube_triage_agent.results import ErrorKind, ToolError
 from tests.builders import configure_crashloop, make_clients
 
+SERVER_VARIABLES = ("WEBHOOK_TOKEN", "NOTIFIERS", "SLACK_WEBHOOK_URL")
+
 
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep the environment and any local .env file from changing the CLI settings."""
     for name in list(os.environ):
-        if name.startswith(("KUBE_TRIAGE_", "LLM_")):
+        if name.startswith(("KUBE_TRIAGE_", "LLM_")) or name in SERVER_VARIABLES:
             monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
 
@@ -170,3 +174,31 @@ def test_investigate_rejects_invalid_llm_configuration(monkeypatch: pytest.Monke
 
     assert result.exit_code == 2
     assert "LLM_MODEL is required" in result.output
+
+
+def test_serve_starts_uvicorn_with_the_webhook_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    clients, _, _ = make_clients()
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(cli, "load_clients", lambda settings: clients)
+    monkeypatch.setattr(cli, "configure_json_logging", lambda: None)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: seen.update(app=app, **kwargs))
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("KUBE_TRIAGE_SERVER_PORT", "9123")
+    monkeypatch.setenv("WEBHOOK_TOKEN", "s3cr3t")
+
+    result = CliRunner().invoke(app, ["serve"])
+
+    assert result.exit_code == 0, result.output
+    assert (seen["host"], seen["port"], seen["log_config"]) == ("127.0.0.1", 9123, None)
+    with TestClient(seen["app"]) as client:
+        assert client.get("/readyz").status_code == 200
+        assert client.post("/webhook/alertmanager", json={}).status_code == 401
+
+
+def test_serve_rejects_an_unknown_notifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTIFIERS", "console,pagerduty")
+
+    result = CliRunner().invoke(app, ["serve"])
+
+    assert result.exit_code == 2
+    assert "Unknown notifier pagerduty" in result.output

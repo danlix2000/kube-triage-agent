@@ -491,6 +491,38 @@ def test_text_report_keeps_resource_names_on_one_line() -> None:
     assert any(pod in line for line in text.splitlines())
 
 
+def test_run_adds_up_the_tokens_that_the_provider_reports() -> None:
+    def reply(content: str, tokens_in: int, tokens_out: int) -> AIMessage:
+        usage = {
+            "input_tokens": tokens_in,
+            "output_tokens": tokens_out,
+            "total_tokens": tokens_in + tokens_out,
+        }
+        return AIMessage(content=content, usage_metadata=usage)
+
+    agent, _, _, _ = make_agent(
+        reply("", 1000, 10).model_copy(
+            update={"tool_calls": tool_call("get_pod_events").tool_calls}
+        ),
+        reply("DATABASE_URL is missing.", 1500, 50),
+        reply(json.dumps(VALID_REPORT), 1700, 200),
+    )
+
+    report = agent.run(alert())
+
+    assert report.metadata.input_tokens == 4200
+    assert report.metadata.output_tokens == 260
+
+
+def test_run_leaves_tokens_unset_when_the_provider_reports_none() -> None:
+    agent, _, _, _ = make_agent()
+
+    report = agent.run(alert())
+
+    assert report.metadata.input_tokens is None
+    assert report.metadata.output_tokens is None
+
+
 def test_run_with_the_default_fake_responses_is_deterministic() -> None:
     first, _, _, _ = make_agent()
     second, _, _, _ = make_agent()

@@ -164,6 +164,22 @@ KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 \
 
 Add `--json` to print the report as JSON and `--verbose` to log the progress of the agent. On a slow CPU, a local model can take several minutes per request. If the report says that the investigation stopped at the time limit, raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS`. To use a hosted model instead, set `LLM_PROVIDER` as described in [agent.md](agent.md).
 
+## Run the webhook server
+
+`kube-triage serve` receives alerts from Alertmanager and investigates them in the background. Start it in a separate terminal:
+
+```sh
+KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 KUBE_TRIAGE_KUBE_CONTEXT=kind-kube-triage make run
+```
+
+The server logs JSON lines to stderr and prints each report to stdout. In another terminal, post the sample alert for the pod of the crashloop scenario, replacing the pod name as before:
+
+```sh
+make send-test-alert POD=payments-api-7fd767d755-fxhq5
+```
+
+The command prints the `202` response with the investigation ID, and the report appears in the terminal of the server when the investigation finishes. [server.md](server.md) describes the endpoints, deduplication, authentication, the Slack notifier, logging, and metrics.
+
 ## Delete the cluster
 
 ```sh

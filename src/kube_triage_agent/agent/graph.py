@@ -60,6 +60,7 @@ class AgentState(TypedDict, total=False):
     stop_reason: str
     errors: list[str]
     messages: list[BaseMessage]
+    token_usage: dict[str, int]
     triage_report: TriageReport
 
 
@@ -86,15 +87,19 @@ def _transcript_chars(messages: list[BaseMessage]) -> int:
     return sum(len(_text(message)) for message in messages)
 
 
-def _log_usage(step: str, reply: BaseMessage) -> None:
+def _record_usage(step: str, reply: BaseMessage, totals: dict[str, int]) -> None:
+    """Add the token counts of a reply to totals, when the provider reports them."""
     usage = reply.usage_metadata if isinstance(reply, AIMessage) else None
-    if usage:
-        logger.info(
-            "%s: %d input tokens, %d output tokens",
-            step,
-            usage["input_tokens"],
-            usage["output_tokens"],
-        )
+    if not usage:
+        return
+    for key in ("input_tokens", "output_tokens"):
+        totals[key] = totals.get(key, 0) + usage[key]
+    logger.info(
+        "%s: %d input tokens, %d output tokens",
+        step,
+        usage["input_tokens"],
+        usage["output_tokens"],
+    )
 
 
 class TriageAgent:
@@ -180,6 +185,7 @@ class TriageAgent:
         messages = self._base_messages(state)
         records: list[ToolCallRecord] = []
         errors = list(state.get("errors", []))
+        token_usage = dict(state.get("token_usage", {}))
         findings = ""
         iterations = 0
         stop_reason = "max_iterations"
@@ -207,7 +213,7 @@ class TriageAgent:
                 errors.append(f"investigate: {type(error).__name__}: {error}")
                 break
             iterations += 1
-            _log_usage("investigate", reply)
+            _record_usage("investigate", reply, token_usage)
             messages.append(reply)
             tool_calls = reply.tool_calls if isinstance(reply, AIMessage) else []
             if not tool_calls:
@@ -242,6 +248,7 @@ class TriageAgent:
             "stop_reason": stop_reason,
             "errors": errors,
             "messages": messages,
+            "token_usage": token_usage,
         }
 
     def _run_tool(self, tools: dict[str, BaseTool], call: ToolCall, index: int) -> ToolCallRecord:
@@ -269,6 +276,7 @@ class TriageAgent:
         incident = state["incident"]
         evidence = state.get("evidence", [])
         errors = list(state.get("errors", []))
+        token_usage = dict(state.get("token_usage", {}))
         # Continue the investigation conversation, so that a local model can reuse what it
         # has already read instead of processing the evidence again. The tools stay bound
         # because they are part of the prompt prefix, but the prompt asks for no tool calls.
@@ -290,7 +298,7 @@ class TriageAgent:
                 failure = f"the model call failed: {type(error).__name__}"
                 errors.append(f"report attempt {attempts}: {type(error).__name__}: {error}")
                 break
-            _log_usage("report", reply)
+            _record_usage("report", reply, token_usage)
             try:
                 draft = parse_report_draft(_text(reply))
                 break
@@ -317,6 +325,16 @@ class TriageAgent:
             generated_by = "fallback"
             draft = fallback_report(incident, evidence, failure)
 
+        # The fallback report, the alert, and error messages hold text that never passed
+        # through the tool output redaction, so they are redacted here. The numeric
+        # metadata is left out, because key based redaction would hide the token counts.
+        draft = ReportDraft.model_validate(
+            DEFAULT_REDACTOR.redact_data(draft.model_dump(mode="json"))
+        )
+        incident = Incident.model_validate(
+            DEFAULT_REDACTOR.redact_data(incident.model_dump(mode="json"))
+        )
+        errors = [DEFAULT_REDACTOR.redact(error) for error in errors]
         metadata = ReportMetadata(
             generated_by=generated_by,
             llm=self.llm.description,
@@ -326,12 +344,9 @@ class TriageAgent:
             stop_reason=state.get("stop_reason", ""),
             report_attempts=attempts,
             duration_seconds=round(self.clock() - state.get("started_at", self.clock()), 1),
+            input_tokens=token_usage.get("input_tokens"),
+            output_tokens=token_usage.get("output_tokens"),
             errors=errors,
         )
         report = TriageReport(**draft.model_dump(), incident=incident, metadata=metadata)
-        # The fallback report, the alert, and error messages hold text that never passed
-        # through the tool output redaction, so every string is redacted once more here.
-        report = TriageReport.model_validate(
-            DEFAULT_REDACTOR.redact_data(report.model_dump(mode="json"))
-        )
         return {"triage_report": report, "errors": errors}

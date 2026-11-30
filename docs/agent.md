@@ -55,7 +55,7 @@ Asks the model for the triage report as JSON in the same conversation, so that a
 | `remediation_steps` | Steps that fix the root cause |
 | `suggested_commands` | Commands for an operator, each marked `"executed": false`. The agent never runs them. |
 | `incident` | The normalized alert |
-| `metadata` | Whether the model or the fallback wrote the report, the model, the prompt version, iterations, tool calls, the stop reason, the duration, and any errors |
+| `metadata` | Whether the model or the fallback wrote the report, the model, the prompt version, iterations, tool calls, the stop reason, the duration, the input and output tokens when the provider reports them, the investigation ID when the webhook server started the investigation, and any errors |
 
 Every string in the report is redacted before it is printed, in addition to the redaction of all tool output.
 

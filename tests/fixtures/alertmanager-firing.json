@@ -1,0 +1,48 @@
+{
+  "receiver": "triage-agent",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "ContainerCrashLooping",
+        "container": "payments-api",
+        "namespace": "demo",
+        "pod": "payments-api-7fd767d755-fxhq5",
+        "prometheus": "monitoring/kube-prometheus-stack-prometheus",
+        "severity": "critical",
+        "triage": "enabled"
+      },
+      "annotations": {
+        "description": "Container payments-api in pod demo/payments-api-7fd767d755-fxhq5 keeps restarting and is not running.",
+        "summary": "Container payments-api in pod demo/payments-api-7fd767d755-fxhq5 is crash looping."
+      },
+      "startsAt": "2026-11-30T11:58:00.123456789Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://kube-prometheus-stack-prometheus.monitoring:9090/graph?g0.expr=kube_pod_container_status_restarts_total&g0.tab=1",
+      "fingerprint": "d0f1f352d918a6d4"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "ContainerCrashLooping",
+    "namespace": "demo",
+    "pod": "payments-api-7fd767d755-fxhq5"
+  },
+  "commonLabels": {
+    "alertname": "ContainerCrashLooping",
+    "container": "payments-api",
+    "namespace": "demo",
+    "pod": "payments-api-7fd767d755-fxhq5",
+    "prometheus": "monitoring/kube-prometheus-stack-prometheus",
+    "severity": "critical",
+    "triage": "enabled"
+  },
+  "commonAnnotations": {
+    "description": "Container payments-api in pod demo/payments-api-7fd767d755-fxhq5 keeps restarting and is not running.",
+    "summary": "Container payments-api in pod demo/payments-api-7fd767d755-fxhq5 is crash looping."
+  },
+  "externalURL": "http://kube-prometheus-stack-alertmanager.monitoring:9093",
+  "version": "4",
+  "groupKey": "{}/{triage=\"enabled\"}:{alertname=\"ContainerCrashLooping\", namespace=\"demo\", pod=\"payments-api-7fd767d755-fxhq5\"}",
+  "truncatedAlerts": 0
+}

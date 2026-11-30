@@ -158,6 +158,11 @@ class ReportMetadata(BaseModel):
     stop_reason: str = ""
     report_attempts: int = 0
     duration_seconds: float = 0.0
+    # Token counts are None when the provider does not report them.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    # Set by the webhook server, so that a notification can be matched to its log lines.
+    investigation_id: str | None = None
     errors: list[str] = []
 
 

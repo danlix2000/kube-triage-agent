@@ -17,14 +17,17 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
+    "fastapi>=0.165.0",
     "httpx>=0.29.0",
     "kubernetes>=37.0.3",
     "langchain-core>=1.8.5",
     "langchain-ollama>=1.2.0",
     "langgraph>=1.2.24",
+    "prometheus-client>=0.26.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "typer>=0.29.3",
+    "uvicorn>=0.55.0",
 ]
 
 [project.urls]

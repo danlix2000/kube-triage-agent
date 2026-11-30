@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Annotated, Any
 
 import typer
+import uvicorn
 from pydantic import ValidationError
 
 from kube_triage_agent import __version__
@@ -19,8 +20,11 @@ from kube_triage_agent.config import Settings
 from kube_triage_agent.evidence import gather_pod_evidence
 from kube_triage_agent.k8s import K8sClients, KubeConfigError, load_clients
 from kube_triage_agent.k8s.pods import DEFAULT_TAIL_LINES, MAX_TAIL_LINES
-from kube_triage_agent.llm import LLMConfigError, LLMSettings, create_llm
+from kube_triage_agent.llm import LLM, LLMConfigError, LLMSettings, create_llm
+from kube_triage_agent.logs import configure_json_logging
+from kube_triage_agent.notify import NotifierConfigError, NotifierSettings, create_notifiers
 from kube_triage_agent.prometheus import PrometheusClient
+from kube_triage_agent.server import InvestigationService, ServerSettings, create_app
 from kube_triage_agent.tool_output import render_tool_output
 
 app = typer.Typer(
@@ -97,6 +101,36 @@ def _prometheus(settings: Settings) -> PrometheusClient | None:
     return PrometheusClient(settings.prometheus_url, timeout=settings.prometheus_timeout_seconds)
 
 
+def _llm() -> tuple[LLMSettings, LLM]:
+    try:
+        llm_settings = LLMSettings()
+        return llm_settings, create_llm(llm_settings)
+    except (ValidationError, LLMConfigError) as error:
+        typer.echo(f"Invalid LLM configuration: {error}", err=True)
+        raise typer.Exit(code=2) from error
+
+
+def _agent(
+    settings: Settings,
+    llm_settings: LLMSettings,
+    llm: LLM,
+    clients: K8sClients,
+    prometheus: PrometheusClient | None,
+) -> TriageAgent:
+    return TriageAgent(
+        llm,
+        clients,
+        prometheus=prometheus,
+        config=AgentConfig(
+            max_iterations=settings.agent_max_iterations,
+            time_budget_seconds=settings.agent_timeout_seconds,
+            llm_timeout_seconds=llm_settings.timeout_seconds,
+            max_tool_output_chars=settings.max_tool_output_chars,
+            max_transcript_chars=llm_settings.max_conversation_chars(),
+        ),
+    )
+
+
 @app.command()
 def inspect(
     namespace: NamespaceOption,
@@ -168,26 +202,9 @@ def investigate(
     if verbose:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     settings = _settings(context, prometheus_url)
-    try:
-        llm_settings = LLMSettings()
-        llm = create_llm(llm_settings)
-    except (ValidationError, LLMConfigError) as error:
-        typer.echo(f"Invalid LLM configuration: {error}", err=True)
-        raise typer.Exit(code=2) from error
-    clients = _clients(settings)
+    llm_settings, llm = _llm()
     prometheus = _prometheus(settings)
-    agent = TriageAgent(
-        llm,
-        clients,
-        prometheus=prometheus,
-        config=AgentConfig(
-            max_iterations=settings.agent_max_iterations,
-            time_budget_seconds=settings.agent_timeout_seconds,
-            llm_timeout_seconds=llm_settings.timeout_seconds,
-            max_tool_output_chars=settings.max_tool_output_chars,
-            max_transcript_chars=llm_settings.max_conversation_chars(),
-        ),
-    )
+    agent = _agent(settings, llm_settings, llm, _clients(settings), prometheus)
     typer.echo(f"Investigating pod {namespace}/{pod} with {llm.description}.", err=True)
     try:
         report = agent.run(manual_alert(namespace, pod, container=container, alert_name=alert_name))
@@ -198,3 +215,49 @@ def investigate(
         if prometheus is not None:
             prometheus.close()
     typer.echo(report.model_dump_json(indent=2) if output_json else format_report_text(report))
+
+
+@app.command()
+def serve() -> None:
+    """Run the Alertmanager webhook server and notify about each investigation.
+
+    The server listens on KUBE_TRIAGE_SERVER_HOST and KUBE_TRIAGE_SERVER_PORT and logs
+    JSON lines to stderr. The console notifier prints reports to stdout.
+    """
+    settings = _settings(None, None)
+    try:
+        server_settings = ServerSettings()
+        notifiers = create_notifiers(NotifierSettings())
+    except (ValidationError, NotifierConfigError) as error:
+        typer.echo(f"Invalid server configuration: {error}", err=True)
+        raise typer.Exit(code=2) from error
+    llm_settings, llm = _llm()
+    clients = _clients(settings)
+    prometheus = _prometheus(settings)
+    agent = _agent(settings, llm_settings, llm, clients, prometheus)
+    service = InvestigationService(
+        agent.run,
+        notifiers,
+        cooldown_seconds=settings.dedup_cooldown_minutes * 60,
+        concurrency=settings.max_concurrent_investigations,
+    )
+    token = server_settings.webhook_token
+    application = create_app(service, webhook_token=token.get_secret_value() if token else None)
+
+    configure_json_logging()
+    logging.getLogger(__name__).info(
+        "Starting the webhook server",
+        extra={
+            "host": settings.server_host,
+            "port": settings.server_port,
+            "llm": llm.description,
+            "bearer_auth": "enabled" if token else "disabled",
+        },
+    )
+    try:
+        uvicorn.run(
+            application, host=settings.server_host, port=settings.server_port, log_config=None
+        )
+    finally:
+        if prometheus is not None:
+            prometheus.close()

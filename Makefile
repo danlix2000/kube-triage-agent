@@ -2,7 +2,7 @@
 
 .PHONY: help install hooks lint format test check-style \
 	prereqs cluster monitoring prometheus alertmanager grafana clean \
-	scenarios scenario scenario-reset
+	scenarios scenario scenario-reset run send-test-alert
 
 help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
@@ -57,3 +57,9 @@ scenario: ## Apply one failure scenario, for example make scenario NAME=crashloo
 
 scenario-reset: ## Delete the demo namespace and every scenario in it
 	@sh scripts/scenarios.sh reset
+
+run: ## Start the webhook server on http://localhost:8080
+	uv run --locked kube-triage serve
+
+send-test-alert: ## Post the sample alert to the local server, for example make send-test-alert POD=<pod>
+	uv run --locked python scripts/send_test_alert.py --pod "$(POD)"
