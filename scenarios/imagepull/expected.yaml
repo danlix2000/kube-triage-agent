@@ -1,0 +1,8 @@
+# Expected triage result for the imagepull scenario, used for automated evaluation.
+scenario: imagepull
+namespace: demo
+workload: frontend
+alert: ContainerImagePullFailing
+root_cause_category: image_not_found
+# Other alerts that fire for the same pod and share the root cause.
+related_alerts: []

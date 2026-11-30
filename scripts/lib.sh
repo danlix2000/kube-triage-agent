@@ -5,6 +5,7 @@ CLUSTER_NAME="kube-triage"
 KUBE_CONTEXT="kind-${CLUSTER_NAME}"
 MONITORING_NAMESPACE="monitoring"
 MONITORING_RELEASE="kube-prometheus-stack"
+DEMO_NAMESPACE="demo"
 
 # Run from the repository root so that relative paths resolve.
 cd "$(dirname "$0")/.."

@@ -74,7 +74,7 @@ kubectl --context kind-kube-triage --namespace monitoring port-forward service/k
 
 | Alert | Fires when | Severity |
 | --- | --- | --- |
-| `ContainerCrashLooping` | A container has been in `CrashLoopBackOff` within the last 5 minutes | `critical` |
+| `ContainerCrashLooping` | A container restarted in the last 10 minutes and is not running, or has been in `CrashLoopBackOff` within the last 5 minutes | `critical` |
 | `ContainerOOMKilled` | A container was terminated with `OOMKilled` and restarted within the last 10 minutes | `warning` |
 | `ContainerImagePullFailing` | A container is waiting with `ErrImagePull` or `ImagePullBackOff` | `warning` |
 | `PodNotReady` | A container in a pending or running pod is not ready for any other reason | `warning` |
@@ -94,6 +94,28 @@ Alerts are grouped by `alertname`, `namespace`, and `pod`. A new group is sent a
 All other alerts go to the `null` receiver and are not delivered anywhere.
 
 If nothing is listening at the webhook address, Alertmanager logs the failed deliveries and retries them.
+
+## Run failure scenarios
+
+The [scenarios](../scenarios/README.md) directory contains workloads that break in common ways and trigger the demo alerts. List them with their expected alerts:
+
+```sh
+make scenarios
+```
+
+Apply one scenario to the `demo` namespace:
+
+```sh
+make scenario NAME=crashloop
+```
+
+The expected alert appears in Alertmanager about 1.5 to 2 minutes later. Open `make alertmanager` to watch it arrive. Several scenarios can run at the same time.
+
+Delete the `demo` namespace and every scenario in it:
+
+```sh
+make scenario-reset
+```
 
 ## Delete the cluster
 

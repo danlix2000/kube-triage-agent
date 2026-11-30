@@ -1,0 +1,73 @@
+# orders-worker reads WORKER_CONCURRENCY from its ConfigMap, which holds "ten" instead of
+# a number.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-worker-config
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: orders-worker
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: bad-config
+data:
+  QUEUE_NAME: orders
+  WORKER_CONCURRENCY: ten
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-worker
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: orders-worker
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: bad-config
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders-worker
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: bad-config
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders-worker
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "orders-worker starting"
+              case "$WORKER_CONCURRENCY" in
+                ''|*[!0-9]*)
+                  echo "fatal: invalid value for WORKER_CONCURRENCY: \"$WORKER_CONCURRENCY\" is not a positive integer" >&2
+                  exit 1
+                  ;;
+              esac
+              echo "consuming queue $QUEUE_NAME with $WORKER_CONCURRENCY workers"
+              exec tail -f /dev/null
+          envFrom:
+            - configMapRef:
+                name: orders-worker-config
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

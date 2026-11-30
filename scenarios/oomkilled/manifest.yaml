@@ -1,0 +1,52 @@
+# report-generator loads its dataset into memory and exceeds its 24Mi memory limit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-generator
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: report-generator
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: oomkilled
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: report-generator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: report-generator
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: oomkilled
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: report-generator
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            # tail buffers /dev/zero while it waits for a newline that never comes, so its
+            # memory use grows until the container reaches its limit.
+            - |
+              echo "report-generator starting"
+              echo "loading report dataset into memory"
+              exec tail /dev/zero
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 24Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,8 @@
+# Expected triage result for the bad-config scenario, used for automated evaluation.
+scenario: bad-config
+namespace: demo
+workload: orders-worker
+alert: ContainerCrashLooping
+root_cause_category: invalid_config
+# Other alerts that fire for the same pod and share the root cause.
+related_alerts: []

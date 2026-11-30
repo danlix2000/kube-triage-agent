@@ -1,0 +1,8 @@
+# Expected triage result for the oomkilled scenario, used for automated evaluation.
+scenario: oomkilled
+namespace: demo
+workload: report-generator
+alert: ContainerOOMKilled
+root_cause_category: oom
+# Other alerts that fire for the same pod and share the root cause.
+related_alerts: [ContainerCrashLooping]

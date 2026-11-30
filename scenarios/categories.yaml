@@ -1,0 +1,15 @@
+# Root cause categories for triage results. Every expected.yaml in this directory uses
+# one of these names as its root_cause_category.
+categories:
+  - name: missing_config
+    description: A required environment variable, ConfigMap key, or configuration file is missing.
+  - name: invalid_config
+    description: Configuration is present but holds a value that the application rejects.
+  - name: oom
+    description: A container used more memory than its limit and was killed by the kernel.
+  - name: image_not_found
+    description: The container image or tag does not exist in the registry.
+  - name: probe_misconfiguration
+    description: A liveness, readiness, or startup probe checks the wrong port, path, or command.
+  - name: unknown
+    description: The available evidence does not identify a root cause.

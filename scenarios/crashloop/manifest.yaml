@@ -1,0 +1,63 @@
+# payments-api requires DATABASE_URL, but the Deployment does not set it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: payments-api
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: crashloop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: crashloop
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments-api
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "payments-api starting"
+              if [ -z "${DATABASE_URL:-}" ]
+              then
+                echo "fatal: required environment variable DATABASE_URL is not set" >&2
+                exit 1
+              fi
+              echo "payments-api listening on port 8080"
+              exec httpd -f -p 8080 -h /tmp
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: PAYMENT_PROVIDER
+              value: sandbox
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

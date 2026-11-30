@@ -13,22 +13,28 @@ spec:
   groups:
     - name: kube-triage-demo
       rules:
-        # A container that crashes waits between restarts, so the waiting reason is
-        # checked over a window instead of at a single instant.
+        # Between restarts the kubelet reports a crashing container as terminated for most
+        # of the back-off delay and as waiting in CrashLoopBackOff only part of the time.
+        # The alert therefore also fires for a container that restarted recently and is
+        # not running now.
         - alert: ContainerCrashLooping
           expr: |
             max by (namespace, pod, container) (
-              max_over_time(
-                kube_pod_container_status_waiting_reason{namespace!~"kube-system|monitoring", reason="CrashLoopBackOff"}[5m]
+              (
+                increase(kube_pod_container_status_restarts_total{namespace!~"kube-system|monitoring"}[10m]) > 0
+                and on (namespace, pod, container)
+                kube_pod_container_status_running == 0
               )
-            ) >= 1
+              or
+              max_over_time(kube_pod_container_status_waiting_reason{namespace!~"kube-system|monitoring", reason="CrashLoopBackOff"}[5m]) >= 1
+            )
           for: 1m
           labels:
             severity: critical
             triage: enabled
           annotations:
             summary: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping.
-            description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has been waiting in CrashLoopBackOff within the last 5 minutes.
+            description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} keeps restarting and is not running.
 
         # The last termination reason stays set after a restart, so the alert also
         # requires a recent restart.
@@ -63,8 +69,9 @@ spec:
             description: The kubelet has failed to pull the image for container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} for more than 1 minute.
 
         # Covers containers in pending or running pods that are not ready for any other
-        # reason. Containers that restarted or waited on a crash loop or an image pull in
-        # the last 5 minutes are left to the alerts above.
+        # reason. Containers that waited on a crash loop or an image pull in the last 5
+        # minutes, or restarted in the last 10 minutes, are left to the alerts above. The
+        # 10 minute window spans the longest kubelet back-off delay of 5 minutes.
         - alert: PodNotReady
           expr: |
             max by (namespace, pod, container) (
@@ -74,7 +81,7 @@ spec:
               unless on (namespace, pod, container)
               max_over_time(kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImagePull|ImagePullBackOff"}[5m]) == 1
               unless on (namespace, pod, container)
-              increase(kube_pod_container_status_restarts_total[5m]) > 0
+              increase(kube_pod_container_status_restarts_total[10m]) > 0
             )
           for: 1m
           labels:

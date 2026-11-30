@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help install hooks lint format test check-style \
-	prereqs cluster monitoring prometheus alertmanager grafana clean
+	prereqs cluster monitoring prometheus alertmanager grafana clean \
+	scenarios scenario scenario-reset
 
 help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
@@ -47,3 +48,12 @@ grafana: ## Port-forward Grafana to http://localhost:3000 and print the login
 
 clean: ## Delete the kind cluster
 	@sh scripts/clean.sh
+
+scenarios: ## List the failure scenarios with their expected alerts
+	@sh scripts/scenarios.sh list
+
+scenario: ## Apply one failure scenario, for example make scenario NAME=crashloop
+	@sh scripts/scenarios.sh apply "$(NAME)"
+
+scenario-reset: ## Delete the demo namespace and every scenario in it
+	@sh scripts/scenarios.sh reset

@@ -1,0 +1,8 @@
+# Expected triage result for the crashloop scenario, used for automated evaluation.
+scenario: crashloop
+namespace: demo
+workload: payments-api
+alert: ContainerCrashLooping
+root_cause_category: missing_config
+# Other alerts that fire for the same pod and share the root cause.
+related_alerts: []
