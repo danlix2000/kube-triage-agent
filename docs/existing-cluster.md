@@ -137,7 +137,7 @@ Each release publishes the image to `ghcr.io/danlix2000/kube-triage-agent` and t
 helm show chart oci://ghcr.io/danlix2000/charts/kube-triage-agent
 ```
 
-It prints the chart with its `version` and `appVersion`. If it fails with `not found` or `unauthorized`, no release has been published yet, so build the image yourself.
+It prints the chart with its `version` and `appVersion`. If it fails with `not found` or `unauthorized`, no release is published, so build the image yourself.
 
 ### Your own registry
 
@@ -541,7 +541,7 @@ alertmanagerConfig:
 | Symptom | Fix |
 | --- | --- |
 | `helm upgrade --install` fails with `clusterroles.rbac.authorization.k8s.io is forbidden` | Install with an identity that has cluster-admin rights. [Details](troubleshooting.md#helm-cannot-create-the-clusterrole) |
-| The agent pod shows `ImagePullBackOff` | No release is published yet, or the cluster cannot reach your registry. [Details](troubleshooting.md#the-agent-pod-cannot-pull-its-image) |
+| The agent pod shows `ImagePullBackOff` | No release with that version is published, or the cluster cannot reach your registry. [Details](troubleshooting.md#the-agent-pod-cannot-pull-its-image) |
 | The rule group `kube-triage-agent` does not appear in Prometheus | The rule selector needs the `release` label. [Details](troubleshooting.md#prometheus-does-not-load-the-rules-or-scrape-the-agent) |
 | Alerts fire in Prometheus, but the agent never logs `Alert queued for investigation` | The Alertmanager does not select the AlertmanagerConfig, or its matcher strategy limits the route. [Details](troubleshooting.md#alertmanager-does-not-route-alerts-to-the-agent) |
 | The report shows `NoCredentialsError` or `AccessDeniedException` from Bedrock | Check the Pod Identity association and restart the agent. [Details](troubleshooting.md#the-agent-on-an-existing-eks-cluster-has-no-aws-credentials) |

@@ -5,7 +5,16 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 
-kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, node conditions, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS.
+kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, node conditions, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS. To try it, follow the [Quick start](#quick-start), which runs everything on your machine for free.
+
+## Highlights
+
+- **Read-only by construction.** The ClusterRole allows only `get`, `list`, and `watch` and never includes Secrets, a static test rejects any write call in the code, and `make rbac-check` proves the permissions on a live cluster.
+- **Evidence first, model second.** The agent gathers the core evidence for each alert type in code before the model sees anything, so even a small local model starts from the facts that usually decide the root cause.
+- **Safe to point at a model.** Every tool output is redacted before it reaches the model, the investigation is bounded in turns and time, a request that runs too long is cancelled, and a report built from the evidence replaces a model that fails.
+- **Runs where you run Kubernetes.** A free local model through Ollama by default, Claude on Amazon Bedrock with EKS Pod Identity and no access keys, the Anthropic API, or any OpenAI compatible endpoint.
+- **Packaged for real clusters.** A Helm chart with a values schema, optional PrometheusRule and AlertmanagerConfig resources, and manifests validated with kubeconform, plus Terraform for EKS checked with tests, tflint, and checkov.
+- **Tested like production code.** Unit tests that never call a real model, cluster, or endpoint, mypy in strict mode, a coverage floor of 90 percent in CI, and an end-to-end test that runs the flow from a failing pod to a report on a kind cluster, with a fake model, for every pull request.
 
 ## How it works
 
@@ -75,7 +84,7 @@ This run was started with `kube-triage investigate`, so no alert supplied a seve
 
 | Path | Cluster | Model | Cost | How investigations start | Guide |
 | --- | --- | --- | --- | --- | --- |
-| **A: local and free** | kind on your machine | Ollama with `qwen3:8b` | Free | Automatically, from Alertmanager | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md) |
+| **A: local and free** | kind on your machine | Ollama with `qwen3:8b`, or `qwen3:4b-instruct` without a GPU | Free | Automatically, from Alertmanager | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md) |
 | **B: local cluster with Bedrock** | kind on your machine | Claude Haiku 4.5 on Amazon Bedrock, called from your machine | About USD 0.01 to 0.02 per investigation | From your terminal, with `kube-triage investigate` or a test alert | [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md) |
 | **C: Amazon EKS with Bedrock** | EKS with two Spot nodes, created by Terraform | Claude Haiku 4.5 on Amazon Bedrock, through EKS Pod Identity | About USD 0.20 per hour, plus USD 0.01 to 0.02 per investigation | Automatically, from Alertmanager | [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md) |
 | **D: your existing cluster** | Any cluster with Prometheus, kube-state-metrics, and Alertmanager, such as one with the kube-prometheus-stack | Bedrock through EKS Pod Identity, the Anthropic API, or your Ollama endpoint | The cost of the model only | Automatically, from Alertmanager, for the triage rules of the chart or the standard alerts of the kube-prometheus-stack | [docs/existing-cluster.md](docs/existing-cluster.md) |
@@ -219,7 +228,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#qu
 | [docs/prerequisites.md](docs/prerequisites.md) | Install commands for every tool on Linux and macOS |
 | [docs/path-a-kind-ollama.md](docs/path-a-kind-ollama.md), [docs/path-b-kind-bedrock.md](docs/path-b-kind-bedrock.md), [docs/path-c-eks-bedrock.md](docs/path-c-eks-bedrock.md), [docs/existing-cluster.md](docs/existing-cluster.md) | The four guides |
 | [docs/notifications.md](docs/notifications.md) | Slack setup, the message format, and deduplication |
-| [docs/llm-providers.md](docs/llm-providers.md) | Providers, models, prices, and the complete Amazon Bedrock setup |
+| [docs/llm-providers.md](docs/llm-providers.md) | Providers, models, cost, and the complete Amazon Bedrock setup |
 | [docs/architecture.md](docs/architecture.md) | Components, the sequence of an investigation, data flow, and failure handling |
 | [docs/design-decisions.md](docs/design-decisions.md) | Why the agent is built the way it is |
 | [docs/deployment.md](docs/deployment.md) | The container image, the Helm chart, and the AWS infrastructure |
@@ -240,7 +249,7 @@ examples/                example values for installing into an existing cluster
 scripts/                 the logic behind the make targets
 ```
 
-The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `make install` sets up the environment, and `make lint`, `make test`, and `make check-style` run the checks that CI runs. [docs/development.md](docs/development.md) describes the development setup, every check, the CI workflows, and how to cut a release. Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `make install` sets up the environment, and `make lint`, `make test`, and `make check-style` run the checks that CI runs. [docs/development.md](docs/development.md) describes the development setup, every check, the CI workflows, and how to cut a release.
 
 ## Roadmap
 

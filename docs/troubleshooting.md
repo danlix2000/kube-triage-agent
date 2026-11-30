@@ -164,7 +164,7 @@ Bedrock errors appear in the `Errors:` line at the end of a report that says `Ge
 
 The agent pod shows `ImagePullBackOff` or `ErrImagePull`. `kubectl --namespace kube-triage describe pod --selector app.kubernetes.io/name=kube-triage-agent` shows the image and the error in its events.
 
-- **`not found` or `unauthorized` for `ghcr.io/danlix2000/kube-triage-agent`.** No release with that version is published yet. Build the image and push it to your own registry, as [Image options](existing-cluster.md#image-options) shows.
+- **`not found` or `unauthorized` for `ghcr.io/danlix2000/kube-triage-agent`.** No release with that version is published. Build the image and push it to your own registry, as [Image options](existing-cluster.md#image-options) shows.
 - **`unauthorized` for your own registry.** Create a pull secret and list it in `imagePullSecrets`.
 - **`no match for platform`.** The image was built for another architecture. Build it again with the `AGENT_PLATFORM` of your nodes.
 
