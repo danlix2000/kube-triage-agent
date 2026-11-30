@@ -21,3 +21,29 @@ require_cluster() {
         exit 1
     fi
 }
+
+AGENT_NAMESPACE="kube-triage"
+AGENT_RELEASE="kube-triage-agent"
+AGENT_CHART="deploy/helm/kube-triage-agent"
+AGENT_IMAGE="${AGENT_IMAGE:-kube-triage-agent:dev}"
+OLLAMA_PORT=11434
+
+# Print the IPv4 gateway of the kind Docker network, which is the address of the host as
+# seen from the cluster nodes on Linux. Print nothing when the network does not exist.
+kind_gateway() {
+    docker network inspect kind \
+        --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' 2>/dev/null \
+        | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1
+}
+
+# Succeed when Docker runs in Docker Desktop, where containers reach the host through
+# host.docker.internal.
+is_docker_desktop() {
+    docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q "Docker Desktop"
+}
+
+# Succeed when an Ollama API answers at the given base URL.
+ollama_answers() {
+    command -v curl >/dev/null 2>&1 \
+        && curl --silent --max-time 3 --output /dev/null "$1/api/version"
+}

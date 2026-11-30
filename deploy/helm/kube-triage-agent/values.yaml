@@ -1,0 +1,147 @@
+# Values of the kube-triage-agent chart. docs/deployment.md describes each group.
+
+image:
+  repository: ghcr.io/danlix2000/kube-triage-agent
+  # Empty uses the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Keep a single replica. The deduplication state lives in the memory of the pod, so two
+# replicas would investigate the same alert twice.
+replicaCount: 1
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Empty uses the full name of the release.
+  name: ""
+  annotations: {}
+
+rbac:
+  # Create the ClusterRole and ClusterRoleBinding. The role allows only get, list, and
+  # watch on pods, pod logs, events, nodes, and workloads. It never includes Secrets.
+  create: true
+  # Also allow get, list, and watch on ConfigMaps. Off by default.
+  readConfigMaps: false
+
+# Name of an existing Secret in the release namespace. Every key of the Secret becomes an
+# environment variable of the agent, for example WEBHOOK_TOKEN, SLACK_WEBHOOK_URL,
+# LLM_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY. Sensitive values are never set in
+# this file, and the values schema rejects keys for them.
+existingSecret: ""
+
+# Agent and server settings. Each maps to a KUBE_TRIAGE_ or NOTIFIERS variable that
+# docs/configuration.md describes.
+config:
+  # Base URL of the Prometheus HTTP API, for example
+  # http://kube-prometheus-stack-prometheus.monitoring.svc:9090. Empty skips the metrics.
+  prometheusUrl: ""
+  prometheusTimeoutSeconds: 10
+  k8sTimeoutSeconds: 10
+  maxToolOutputChars: 8000
+  agentMaxIterations: 5
+  agentTimeoutSeconds: 300
+  dedupCooldownMinutes: 30
+  maxConcurrentInvestigations: 2
+  # Comma separated list of notifiers: console and slack. The slack notifier reads
+  # SLACK_WEBHOOK_URL from existingSecret.
+  notifiers: console
+
+# LLM settings. Each maps to an LLM_ variable that docs/configuration.md describes.
+# Empty values use the default of the provider.
+llm:
+  provider: ollama
+  model: ""
+  # Base URL of the model API. For Ollama on the host machine, use
+  # http://host.docker.internal:11434 on Docker Desktop, or the address of the host on
+  # the container network on Linux, as docs/deployment.md describes.
+  baseUrl: ""
+  region: ""
+  temperature: ""
+  thinking: false
+  timeoutSeconds: 300
+  maxTokens: ""
+  contextWindow: 8192
+
+# Additional environment variables, as a list of Kubernetes EnvVar objects.
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Create a ServiceMonitor so that the Prometheus Operator scrapes /metrics. The chart
+# fails when the ServiceMonitor resource type is not installed in the cluster.
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+networkPolicy:
+  enabled: false
+  # Peers that may reach the webhook and metrics port. The default allows the monitoring
+  # namespace, where Alertmanager and Prometheus run.
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+  egress:
+    # Restrict outgoing traffic to DNS and the rules below. The rules must allow the
+    # Kubernetes API, Prometheus, the model API, and Slack when they are used.
+    enabled: false
+    rules: []
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: http
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

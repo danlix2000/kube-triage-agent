@@ -1,0 +1,8 @@
+# Values for the agent in the local kind cluster, used by make deploy. The deploy script
+# also sets the image, the Ollama URL, and the model when LLM_MODEL is set.
+image:
+  # make load copies the image into the cluster nodes, so it is never pulled.
+  pullPolicy: Never
+
+config:
+  prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090

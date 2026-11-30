@@ -180,6 +180,29 @@ make send-test-alert POD=payments-api-7fd767d755-fxhq5
 
 The command prints the `202` response with the investigation ID, and the report appears in the terminal of the server when the investigation finishes. [server.md](server.md) describes the endpoints, deduplication, authentication, the Slack notifier, logging, and metrics.
 
+## Run the agent in the cluster
+
+`make up` runs every step of this guide that creates the environment, and then builds the agent image, loads it into the cluster, and installs the agent with Helm:
+
+```sh
+make up
+```
+
+On Linux, the agent reaches Ollama on the host through a bridge. Start it in a separate terminal and leave it running:
+
+```sh
+make ollama-bridge
+```
+
+Apply the crashloop scenario and follow the agent. The alert reaches the agent about two minutes later, and the report appears in the logs when the investigation finishes:
+
+```sh
+make scenario NAME=crashloop
+make logs
+```
+
+[deployment.md](deployment.md) describes the image, the Helm chart, its RBAC and secrets, and how the agent reaches Ollama on Docker Desktop and on Linux.
+
 ## Delete the cluster
 
 ```sh
@@ -189,6 +212,8 @@ make clean
 This deletes the kind cluster and everything running in it.
 
 ## Troubleshooting
+
+[troubleshooting.md](troubleshooting.md) covers problems with the agent in the cluster, such as a pod that cannot reach Ollama.
 
 ### kubectl reports a TLS handshake timeout
 

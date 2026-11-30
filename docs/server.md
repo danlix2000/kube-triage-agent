@@ -6,7 +6,7 @@
 make run
 ```
 
-The server listens on `http://127.0.0.1:8080` by default. Set `KUBE_TRIAGE_SERVER_HOST=0.0.0.0` to accept connections from other hosts, for example inside a container.
+The server listens on `http://127.0.0.1:8080` by default. Set `KUBE_TRIAGE_SERVER_HOST=0.0.0.0` to accept connections from other hosts. The container image and the Helm chart do that, as [deployment.md](deployment.md) describes.
 
 ## Endpoints
 

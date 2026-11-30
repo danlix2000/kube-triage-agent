@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": { "type": "array" },
+    "replicaCount": { "type": "integer", "minimum": 0 },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "readConfigMaps": { "type": "boolean" }
+      }
+    },
+    "existingSecret": { "type": "string" },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prometheusUrl": { "type": "string", "pattern": "^(https?://.+)?$" },
+        "prometheusTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 300 },
+        "k8sTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 300 },
+        "maxToolOutputChars": { "type": "integer", "minimum": 500 },
+        "agentMaxIterations": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "agentTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },
+        "dedupCooldownMinutes": { "type": "number", "minimum": 0 },
+        "maxConcurrentInvestigations": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "notifiers": { "type": "string", "minLength": 1 }
+      }
+    },
+    "llm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "enum": ["ollama", "bedrock", "anthropic", "openai", "fake"] },
+        "model": { "type": "string" },
+        "baseUrl": { "type": "string" },
+        "region": { "type": "string" },
+        "temperature": {
+          "oneOf": [
+            { "type": "string", "maxLength": 0 },
+            { "type": "number", "minimum": 0, "maximum": 2 }
+          ]
+        },
+        "thinking": { "type": "boolean" },
+        "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+        "maxTokens": {
+          "oneOf": [
+            { "type": "string", "maxLength": 0 },
+            { "type": "integer", "minimum": 1 }
+          ]
+        },
+        "contextWindow": { "type": "integer", "minimum": 4096 }
+      }
+    },
+    "extraEnv": { "type": "array" },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "interval": { "type": "string" },
+        "scrapeTimeout": { "type": "string" },
+        "labels": { "type": "object" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingressFrom": { "type": "array" },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "rules": { "type": "array" }
+          }
+        }
+      }
+    },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "resources": { "type": "object" },
+    "livenessProbe": { "type": "object" },
+    "readinessProbe": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
+  }
+}

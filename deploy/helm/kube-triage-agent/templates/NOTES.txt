@@ -1,0 +1,12 @@
+kube-triage-agent {{ .Chart.AppVersion }} is installed in the {{ .Release.Namespace }} namespace.
+
+Point the Alertmanager webhook receiver at:
+  http://{{ include "kube-triage-agent.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/webhook/alertmanager
+
+Follow the reports and logs of the agent:
+  kubectl --namespace {{ .Release.Namespace }} logs --follow deployment/{{ include "kube-triage-agent.fullname" . }}
+{{- if not .Values.existingSecret }}
+
+No Secret is referenced, so the webhook accepts requests without a token. Set
+existingSecret to the name of a Secret with a WEBHOOK_TOKEN key to require one.
+{{- end }}

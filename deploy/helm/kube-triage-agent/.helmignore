@@ -1,0 +1,9 @@
+# Files that helm package leaves out of the chart archive.
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+.idea/
+.vscode/

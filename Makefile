@@ -2,7 +2,8 @@
 
 .PHONY: help install hooks lint format test check-style \
 	prereqs cluster monitoring prometheus alertmanager grafana clean \
-	scenarios scenario scenario-reset run send-test-alert
+	scenarios scenario scenario-reset run send-test-alert \
+	image load deploy logs undeploy up rbac-check ollama-bridge
 
 help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
@@ -63,3 +64,31 @@ run: ## Start the webhook server on http://localhost:8080
 
 send-test-alert: ## Post the sample alert to the local server, for example make send-test-alert POD=<pod>
 	uv run --locked python scripts/send_test_alert.py --pod "$(POD)"
+
+image: ## Build the agent container image kube-triage-agent:dev
+	@sh scripts/agent.sh image
+
+load: ## Load the agent image into the kind cluster
+	@sh scripts/agent.sh load
+
+deploy: ## Install or upgrade the agent in the kind cluster with Helm
+	@sh scripts/agent.sh deploy
+
+logs: ## Follow the reports and logs of the agent in the cluster
+	@sh scripts/agent.sh logs
+
+undeploy: ## Remove the agent and its namespace from the kind cluster
+	@sh scripts/agent.sh undeploy
+
+up: ## Create the cluster, install monitoring, and build, load, and deploy the agent
+	@$(MAKE) --no-print-directory cluster
+	@$(MAKE) --no-print-directory monitoring
+	@$(MAKE) --no-print-directory image
+	@$(MAKE) --no-print-directory load
+	@$(MAKE) --no-print-directory deploy
+
+rbac-check: ## Prove that the agent cannot read Secrets or change any resource
+	@sh scripts/rbac_check.sh
+
+ollama-bridge: ## Forward the kind network to Ollama on a Linux host, in the foreground
+	@sh scripts/ollama_bridge.sh

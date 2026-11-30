@@ -1,0 +1,18 @@
+apiVersion: v2
+name: kube-triage-agent
+description: An AI agent that investigates Prometheus Alertmanager alerts from Kubernetes with read-only tools and reports a root cause analysis.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/danlix2000/kube-triage-agent
+sources:
+  - https://github.com/danlix2000/kube-triage-agent
+maintainers:
+  - name: Darshana A
+    url: https://github.com/danlix2000
+keywords:
+  - alertmanager
+  - kubernetes
+  - triage
+  - llm

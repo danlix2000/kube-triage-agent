@@ -6,6 +6,8 @@ kube-triage-agent reads all configuration from environment variables: agent and 
 cp .env.example .env
 ```
 
+In Kubernetes, the Helm chart sets these variables from its values and from an existing Secret, as [deployment.md](deployment.md) describes.
+
 ## Agent variables
 
 | Variable | Default | Description |
