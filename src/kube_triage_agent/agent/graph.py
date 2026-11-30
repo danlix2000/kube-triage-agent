@@ -26,10 +26,12 @@ from kube_triage_agent.agent.models import (
 )
 from kube_triage_agent.agent.report import (
     ReportParseError,
+    connection_hint,
     fallback_report,
     format_categories,
     format_evidence,
     format_incident,
+    is_connection_error,
     parse_report_draft,
     strip_reasoning,
 )
@@ -287,6 +289,7 @@ class TriageAgent:
         draft: ReportDraft | None = None
         attempts = 0
         failure = "the model returned no valid report"
+        model_error: BaseException | None = None
         while attempts < REPORT_ATTEMPTS:
             attempts += 1
             try:
@@ -295,6 +298,7 @@ class TriageAgent:
                     self.config.llm_timeout_seconds,
                 )
             except Exception as error:
+                model_error = error
                 failure = f"the model call failed: {type(error).__name__}"
                 errors.append(f"report attempt {attempts}: {type(error).__name__}: {error}")
                 break
@@ -323,7 +327,10 @@ class TriageAgent:
         generated_by = "llm"
         if draft is None:
             generated_by = "fallback"
-            draft = fallback_report(incident, evidence, failure)
+            hint = None
+            if model_error is not None and is_connection_error(model_error):
+                hint = connection_hint(self.llm.provider, self.llm.base_url)
+            draft = fallback_report(incident, evidence, failure, hint=hint)
 
         # The fallback report, the alert, and error messages hold text that never passed
         # through the tool output redaction, so they are redacted here. The numeric

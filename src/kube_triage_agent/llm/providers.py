@@ -35,6 +35,8 @@ class LLM:
     model: BaseChatModel
     provider: LLMProviderName
     model_name: str
+    # Base URL of the model API, when it is known. Error messages name it.
+    base_url: str | None = None
 
     @property
     def description(self) -> str:
@@ -68,7 +70,10 @@ def create_llm(settings: LLMSettings) -> LLM:
             f"Install it with: uv sync --extra {extra}, "
             f'or pip install "kube-triage-agent[{extra}]".'
         ) from error
-    return LLM(model=model, provider=provider, model_name=model_name)
+    base_url = settings.base_url
+    if provider is LLMProviderName.OLLAMA:
+        base_url = base_url or DEFAULT_OLLAMA_URL
+    return LLM(model=model, provider=provider, model_name=model_name, base_url=base_url)
 
 
 def _optional(**values: Any) -> dict[str, Any]:

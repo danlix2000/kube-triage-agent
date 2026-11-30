@@ -7,13 +7,18 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import create_autospec
 
+import anthropic
+import httpx
+import httpx2
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from kubernetes import client as k8s
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from kube_triage_agent.agent import AgentConfig, TriageAgent, format_report_text, parse_alert
 from kube_triage_agent.agent.graph import AgentState
 from kube_triage_agent.agent.models import EvidenceRecord, ToolCallRecord
+from kube_triage_agent.agent.report import is_connection_error
 from kube_triage_agent.llm import LLM, FakeChatModel, FakeScript, LLMProviderName
 from kube_triage_agent.prometheus import (
     ContainerMemory,
@@ -567,6 +572,95 @@ def test_report_falls_back_when_the_model_call_fails() -> None:
     assert report.metadata.generated_by == "fallback"
     assert report.metadata.report_attempts == 1
     assert "RuntimeError: model unavailable" in report.metadata.errors[-1]
+    assert "could not connect" not in report.summary
+
+
+# connection failures
+
+OLLAMA_CONNECTION_ERROR = (
+    "Failed to connect to Ollama. Please check that Ollama is downloaded, running and accessible."
+)
+
+
+def agent_with_provider(
+    provider: LLMProviderName, *responses: Any, base_url: str | None = None
+) -> TriageAgent:
+    clients, core, apps = make_clients()
+    configure_crashloop(core, apps)
+    model = FakeChatModel(script=FakeScript(responses))
+    llm = LLM(model=model, provider=provider, model_name="test", base_url=base_url)
+    return TriageAgent(llm, clients)
+
+
+def test_a_failed_connection_to_ollama_explains_how_to_fix_it() -> None:
+    # The asynchronous Ollama client raises the ConnectError of httpx when nothing listens.
+    def unreachable(messages: list[BaseMessage]) -> str:
+        raise httpx.ConnectError("All connection attempts failed")
+
+    agent = agent_with_provider(
+        LLMProviderName.OLLAMA, unreachable, unreachable, base_url="http://172.18.0.1:11434"
+    )
+
+    report = agent.run(alert())
+
+    assert report.metadata.generated_by == "fallback"
+    assert report.summary == (
+        "The model did not produce a usable report (the model call failed: ConnectError). "
+        "The agent could not connect to Ollama at http://172.18.0.1:11434. Check that Ollama "
+        "runs and that this endpoint is reachable from the agent. On Linux with a kind "
+        "cluster, run make ollama-bridge on the host and keep it running. The key evidence "
+        "below lists the main facts gathered for ContainerCrashLooping on "
+        "demo/payments-api-7fd767d755-fxhq5."
+    )
+
+
+def test_a_failed_connection_to_a_hosted_model_explains_how_to_fix_it() -> None:
+    def unreachable(messages: list[BaseMessage]) -> str:
+        try:
+            raise httpx.ConnectError("[Errno 111] Connection refused")
+        except httpx.ConnectError as error:
+            raise RuntimeError("Connection error.") from error
+
+    agent = agent_with_provider(LLMProviderName.ANTHROPIC, unreachable, unreachable)
+
+    report = agent.run(alert())
+
+    assert report.metadata.generated_by == "fallback"
+    assert "The agent could not connect to the model endpoint." in report.summary
+    assert "ollama-bridge" not in report.summary
+
+
+def caused_by(error: BaseException, cause: BaseException) -> BaseException:
+    error.__cause__ = cause
+    return error
+
+
+# The Anthropic SDK sends its requests with httpx2, a separate fork of httpx.
+ANTHROPIC_REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ConnectionError(OLLAMA_CONNECTION_ERROR), True),
+        (ConnectionRefusedError(111, "Connection refused"), True),
+        (httpx.ConnectError("Connection refused"), True),
+        (httpx.ConnectTimeout("Timed out while connecting"), True),
+        (httpx2.ConnectError("Connection refused"), True),
+        (
+            EndpointConnectionError(endpoint_url="https://bedrock-runtime.us-east-1.amazonaws.com"),
+            True,
+        ),
+        (anthropic.APIConnectionError(request=ANTHROPIC_REQUEST), True),
+        (caused_by(RuntimeError("wrapped"), ConnectionError("refused")), True),
+        (anthropic.APITimeoutError(request=ANTHROPIC_REQUEST), False),
+        (httpx.ReadTimeout("The read operation timed out"), False),
+        (TimeoutError("the call did not finish within 900 seconds"), False),
+        (RuntimeError("model unavailable"), False),
+    ],
+)
+def test_connection_errors_are_recognized(error: BaseException, expected: bool) -> None:
+    assert is_connection_error(error) is expected
 
 
 # full graph

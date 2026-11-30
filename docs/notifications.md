@@ -17,12 +17,15 @@ This applies to every path. An incoming webhook is a URL that posts messages to 
 
 Create a dedicated channel for the reports first, such as `#kube-triage-reports`, rather than posting to a channel that the whole workspace reads, such as `#general`. Reports contain pod names, log lines, and other details of your cluster, and alerts that keep firing post again. A dedicated channel lets you decide who sees them and lets everyone else mute them.
 
-The app needs only one permission, the `incoming-webhook` bot scope, and incoming webhooks turned on. This manifest describes exactly that:
+The app needs a bot user, one permission, the `incoming-webhook` bot scope, and incoming webhooks turned on. This manifest describes exactly that:
 
 ```yaml
 display_information:
   name: kube-triage-agent
   description: Posts the triage reports of kube-triage-agent to a Slack channel.
+features:
+  bot_user:
+    display_name: kube-triage-agent
 oauth_config:
   scopes:
     bot:
@@ -63,6 +66,8 @@ Slack answers `ok`, and the message appears in the channel. Run the commands of 
 In a cluster, the agent reads `SLACK_WEBHOOK_URL` from a Kubernetes Secret, and the Helm chart never takes the URL as a value. Every key of the Secret becomes an environment variable of the agent, so the key must be exactly `SLACK_WEBHOOK_URL`. The agent never reads Secrets through the Kubernetes API: the kubelet injects the value into the container when the pod starts. The commands below pass the URL through standard input, so it does not appear in the process list.
 
 ## Path A: the agent in the kind cluster
+
+> **On Linux, keep `make ollama-bridge` running in a second terminal**, as [Path A](path-a-kind-ollama.md#start-the-ollama-bridge-on-linux) shows. Without the bridge, the agent cannot reach Ollama, and Slack receives a fallback report whose summary says that the agent could not connect to Ollama. macOS with Docker Desktop needs no bridge.
 
 Store the webhook URL in a Secret in the namespace of the agent:
 

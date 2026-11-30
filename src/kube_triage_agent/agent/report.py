@@ -23,6 +23,7 @@ from kube_triage_agent.k8s.models import (
     PodLogs,
     PodStatus,
 )
+from kube_triage_agent.llm.settings import LLMProviderName
 from kube_triage_agent.redact import DEFAULT_REDACTOR
 from kube_triage_agent.results import ToolError
 
@@ -154,8 +155,52 @@ def _facts(record: EvidenceRecord) -> list[KeyEvidence]:
     return []
 
 
-def fallback_report(incident: Incident, evidence: list[EvidenceRecord], reason: str) -> ReportDraft:
-    """Build a low confidence report from the raw evidence, without the model."""
+# Names of exception classes, or of their base classes, that mean that the client could
+# not open a connection to the model: the ConnectionError that the Ollama client raises,
+# httpx, the Anthropic and OpenAI clients, and botocore for Bedrock. The names avoid
+# importing the optional clients. Timeouts after the connection was opened do not count.
+_CONNECTION_ERRORS = frozenset(
+    {"ConnectionError", "ConnectError", "ConnectTimeout", "APIConnectionError"}
+)
+_NOT_CONNECTION_ERRORS = frozenset({"APITimeoutError", "ReadTimeout", "ReadTimeoutError"})
+
+
+def is_connection_error(error: BaseException) -> bool:
+    """Whether the error, or an error that caused it, is a failed connection to the model."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        names = {cls.__name__ for cls in type(current).__mro__}
+        if names & _CONNECTION_ERRORS and not names & _NOT_CONNECTION_ERRORS:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def connection_hint(provider: LLMProviderName, base_url: str | None) -> str:
+    """Explain how to fix a failed connection to the model of the provider."""
+    if provider is LLMProviderName.OLLAMA:
+        where = f" at {base_url}" if base_url else ""
+        return (
+            f"The agent could not connect to Ollama{where}. Check that Ollama runs and that "
+            "this endpoint is reachable from the agent. On Linux with a kind cluster, run "
+            "make ollama-bridge on the host and keep it running."
+        )
+    return (
+        "The agent could not connect to the model endpoint. Check that the endpoint is "
+        "reachable from the agent, including any proxy, firewall, or NetworkPolicy egress rule."
+    )
+
+
+def fallback_report(
+    incident: Incident, evidence: list[EvidenceRecord], reason: str, hint: str | None = None
+) -> ReportDraft:
+    """Build a low confidence report from the raw evidence, without the model.
+
+    hint explains how to fix the failure, such as a failed connection to the model, and
+    becomes part of the summary.
+    """
     key_evidence = [fact for record in evidence for fact in _facts(record)]
     commands: list[SuggestedCommand] = []
     if incident.namespace and incident.pod:
@@ -171,11 +216,15 @@ def fallback_report(incident: Incident, evidence: list[EvidenceRecord], reason: 
                 purpose="Show the log of the previous container instance.",
             ),
         ]
+    summary = f"The model did not produce a usable report ({reason})."
+    if hint:
+        summary += f" {hint}"
+    summary += (
+        f" The key evidence below lists the main facts gathered for {incident.alert_name} "
+        f"on {incident.target}."
+    )
     return ReportDraft(
-        summary=(
-            f"The model did not produce a usable report ({reason}). The key evidence below "
-            f"lists the main facts gathered for {incident.alert_name} on {incident.target}."
-        ),
+        summary=summary,
         probable_root_cause="Not determined. Review the key evidence to find the root cause.",
         root_cause_category=RootCauseCategory.UNKNOWN,
         confidence=Confidence.LOW,

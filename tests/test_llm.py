@@ -58,6 +58,14 @@ def test_ollama_is_the_default_provider_with_qwen3_8b_and_thinking_off() -> None
     assert model.client_kwargs == {"timeout": 900.0}
 
 
+def test_the_llm_names_its_endpoint_for_error_messages() -> None:
+    assert create_llm(settings()).base_url == "http://localhost:11434"
+    assert create_llm(settings(base_url="http://ollama.ollama.svc:11434")).base_url == (
+        "http://ollama.ollama.svc:11434"
+    )
+    assert create_llm(settings(provider=LLMProviderName.FAKE)).base_url is None
+
+
 @pytest.mark.parametrize(
     ("provider", "expected"),
     [
