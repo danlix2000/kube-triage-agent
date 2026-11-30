@@ -1,0 +1,25 @@
+minimum_pre_commit_version: "4.4.0"
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      # mypy runs in the project environment so that it sees the installed dependencies.
+      - id: mypy
+        name: mypy
+        entry: uv run --locked mypy
+        language: unsupported
+        types_or: [python, pyi]
+        pass_filenames: false
+
+      - id: check-style
+        name: check style
+        entry: uv run --locked python scripts/check_style.py
+        language: unsupported
+        types: [text]

@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a problem with kube-triage-agent.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Search the existing issues before opening a new one.
+
+        Do not report security vulnerabilities here. Follow SECURITY.md to report them privately.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: The commands, configuration, and alert payloads that trigger the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, including any error messages.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log output. It is formatted as code automatically.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `kube-triage --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Python version, Kubernetes version, and how the agent is deployed.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and this problem is not reported yet.
+          required: true
+        - label: I removed secrets, tokens, and other sensitive data from this report.
+          required: true
