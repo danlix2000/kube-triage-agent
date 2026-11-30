@@ -32,7 +32,8 @@ config:
   # Investigations that run at the same time. Raise it for hosted models.
   maxConcurrentInvestigations: 2
   agentMaxIterations: 5
-  agentTimeoutSeconds: 300
+  # Empty uses the default of the provider: 900 seconds for ollama, 300 for hosted models.
+  agentTimeoutSeconds: ""
 
 # Claude Haiku 4.5 on Amazon Bedrock, with credentials from EKS Pod Identity. For the
 # Anthropic API, set provider to anthropic, region and model to empty strings, and put
@@ -45,7 +46,8 @@ llm:
   region: us-east-1
   model: us.anthropic.claude-haiku-4-5-20251001-v1:0
   baseUrl: ""
-  timeoutSeconds: 300
+  # Empty uses the default of the provider, like agentTimeoutSeconds.
+  timeoutSeconds: ""
 
 # The Prometheus of the kube-prometheus-stack selects ServiceMonitors and rules by the
 # release label. Change kube-prometheus-stack to the name of your release.

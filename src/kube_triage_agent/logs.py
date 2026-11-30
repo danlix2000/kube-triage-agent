@@ -31,6 +31,23 @@ _STANDARD_ATTRIBUTES = frozenset(logging.LogRecord("", 0, "", 0, "", None, None)
 # Libraries that log every HTTP request at INFO. Their lines are noise in the server log.
 _QUIET_LOGGERS = ("httpx", "httpcore")
 
+# Paths of the probes and the metrics scrapes. Kubernetes and Prometheus request them
+# every few seconds, and their access log lines would bury the lines of the investigations.
+UNLOGGED_PATHS = frozenset({"/healthz", "/readyz", "/metrics"})
+
+
+class ProbeAccessFilter(logging.Filter):
+    """Drops the uvicorn access log lines of the probe and metrics endpoints."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn logs each request with the arguments client, method, path with the
+        # query string, HTTP version, and status.
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3:
+            path = str(args[2]).split("?", 1)[0]
+            return path not in UNLOGGED_PATHS
+        return True
+
 
 @contextmanager
 def investigation_context(value: str) -> Iterator[None]:
@@ -72,3 +89,6 @@ def configure_json_logging(level: int = logging.INFO, stream: TextIO | None = No
     root.setLevel(level)
     for name in _QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(existing, ProbeAccessFilter) for existing in access.filters):
+        access.addFilter(ProbeAccessFilter())

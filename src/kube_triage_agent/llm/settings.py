@@ -26,6 +26,18 @@ DEFAULT_MODELS = {
 }
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 
+# Time limits in seconds for each model request and for the investigation loop, when they
+# are not set. A local model on a CPU can need several minutes for one request, while a
+# hosted model answers within seconds.
+LOCAL_TIMEOUT_SECONDS = 900.0
+HOSTED_TIMEOUT_SECONDS = 300.0
+
+
+def default_timeout_seconds(provider: "LLMProviderName") -> float:
+    """Return the default time limit of a model request and of the investigation loop."""
+    return LOCAL_TIMEOUT_SECONDS if provider is LLMProviderName.OLLAMA else HOSTED_TIMEOUT_SECONDS
+
+
 # Tokens of the context window kept free for tool definitions, the report instruction,
 # and the reply of the model.
 RESERVED_TOKENS = 3072
@@ -44,17 +56,24 @@ class LLMSettings(BaseSettings):
     region: str | None = None
     temperature: float | None = Field(default=None, ge=0, le=2)
     thinking: bool = False
-    timeout_seconds: float = Field(default=300.0, gt=0)
+    timeout_seconds: float | None = Field(default=None, gt=0)
     max_tokens: int | None = Field(default=None, gt=0)
     context_window: int = Field(default=8192, ge=4096)
     api_key: SecretStr | None = None
 
-    @field_validator("model", "base_url", "region", "api_key", "temperature", mode="before")
+    @field_validator(
+        "model", "base_url", "region", "api_key", "temperature", "timeout_seconds", mode="before"
+    )
     @classmethod
     def _empty_string_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    def request_timeout_seconds(self) -> float:
+        """Return the time limit of one model request, by default 900 seconds for Ollama
+        and 300 seconds for hosted providers."""
+        return self.timeout_seconds or default_timeout_seconds(self.provider)
 
     def max_conversation_chars(self) -> int:
         """Return how large the investigation conversation may grow, in characters.

@@ -46,7 +46,12 @@
         "k8sTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 300 },
         "maxToolOutputChars": { "type": "integer", "minimum": 500 },
         "agentMaxIterations": { "type": "integer", "minimum": 1, "maximum": 20 },
-        "agentTimeoutSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },
+        "agentTimeoutSeconds": {
+          "oneOf": [
+            { "type": "string", "maxLength": 0 },
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 }
+          ]
+        },
         "dedupCooldownMinutes": { "type": "number", "minimum": 0 },
         "maxConcurrentInvestigations": { "type": "integer", "minimum": 1, "maximum": 32 },
         "notifiers": { "type": "string", "minLength": 1 }
@@ -67,7 +72,12 @@
           ]
         },
         "thinking": { "type": "boolean" },
-        "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+        "timeoutSeconds": {
+          "oneOf": [
+            { "type": "string", "maxLength": 0 },
+            { "type": "number", "exclusiveMinimum": 0 }
+          ]
+        },
         "maxTokens": {
           "oneOf": [
             { "type": "string", "maxLength": 0 },

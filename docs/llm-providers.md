@@ -27,7 +27,7 @@ Select the smaller model with `LLM_MODEL=qwen3:4b-instruct`. For the agent in th
 
 `LLM_CONTEXT_WINDOW` sets the context window that Ollama allocates, 8192 tokens by default. The agent keeps the investigation small enough to fit, so a larger window uses more memory and allows longer investigations.
 
-On a laptop CPU without a GPU, the default limits of 300 seconds are too short even for `qwen3:4b-instruct`. On a 4-core Intel Core i5 laptop, its first model turn took about 5 minutes and the report about 4 more, while `qwen3:8b` did not finish a single turn within 300 seconds. On such machines, use `qwen3:4b-instruct` and raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS` to 900 seconds, as [Path A](path-a-kind-ollama.md#raise-the-time-limits-on-a-machine-without-a-gpu) shows for the cluster. A model that is too slow for the limits produces a report from the evidence alone, as [architecture.md](architecture.md#failure-handling) describes.
+A laptop CPU without a GPU needs several minutes for one investigation, so the agent gives Ollama 900 seconds for each request and for the investigation loop by default, against 300 seconds for hosted providers. `LLM_TIMEOUT_SECONDS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` change both limits. On such machines, `qwen3:4b-instruct` finishes well within them, while `qwen3:8b` can exceed them. A request that reaches its limit is cancelled, which also stops the generation in Ollama, and a model that is too slow for the limits produces a report from the evidence alone, as [architecture.md](architecture.md#failure-handling) describes.
 
 ## Anthropic API
 
@@ -214,18 +214,18 @@ aws bedrock list-inference-profiles --region us-east-1 \
   --query 'inferenceProfileSummaries[].inferenceProfileId' --output text
 ```
 
-### Models and prices
+### Models and cost
 
 These Claude models support tool calling, structured output, and the Converse API on Bedrock:
 
-| Model | Inference profile in a US region | Input and output price per million tokens | Use |
-| --- | --- | --- | --- |
-| Claude Haiku 4.5, the default | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | about USD 1.10 and 5.50 | Low latency, and a tokens-per-minute quota above zero on most new accounts. Needs the use case form. |
-| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | about USD 0.11 and 0.55 | The lowest price, where the account has a quota for it |
-| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | about USD 2.20 and 11 | Stronger reasoning. It always thinks before it answers, which adds output tokens. |
-| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | about USD 4.40 and 22 | The highest quality, for incidents with ambiguous or conflicting evidence |
+| Model | Inference profile in a US region | Use |
+| --- | --- | --- |
+| Claude Haiku 4.5, the default | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Low latency, and a tokens-per-minute quota above zero on most new accounts. Needs the use case form. |
+| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | The lower cost option, where the account has a quota for it |
+| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Stronger reasoning. It always thinks before it answers, which adds output tokens. |
+| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | The highest quality, for incidents with ambiguous or conflicting evidence |
 
-The prices are list prices plus about 10 percent for the US inference profile. Confirm them on the [Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). An investigation with the default model costs about USD 0.01 to 0.02. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens. Other models cost more or less in proportion to their price per token.
+Bedrock charges per input and output token, at the prices on the official [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). A measured investigation with the default model costs about USD 0.01 to 0.02. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens.
 
 [design-decisions.md](design-decisions.md#claude-haiku-45-as-the-default-bedrock-model) explains why Claude Haiku 4.5 is the default. It is an older model, so check its lifecycle status on its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html) from time to time.
 

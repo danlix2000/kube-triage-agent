@@ -16,6 +16,7 @@ from kube_triage_agent.config import Settings
 from kube_triage_agent.evidence import EvidenceItem
 from kube_triage_agent.k8s import KubeConfigError
 from kube_triage_agent.k8s.models import PodLogs
+from kube_triage_agent.llm import LLMSettings, create_llm
 from kube_triage_agent.results import ErrorKind, ToolError
 from tests.builders import configure_crashloop, make_clients
 
@@ -203,3 +204,25 @@ def test_serve_rejects_an_unknown_notifier(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert result.exit_code == 2
     assert "Unknown notifier pagerduty" in result.output
+
+
+@pytest.mark.parametrize(
+    ("provider", "agent_timeout", "expected_budget", "expected_request"),
+    [
+        ("ollama", None, 900.0, 900.0),
+        ("bedrock", None, 300.0, 300.0),
+        ("fake", None, 300.0, 300.0),
+        ("ollama", 120.0, 120.0, 900.0),
+    ],
+)
+def test_the_agent_gets_the_time_limits_of_its_provider(
+    provider: str, agent_timeout: float | None, expected_budget: float, expected_request: float
+) -> None:
+    llm_settings = LLMSettings(_env_file=None, provider=provider, region="us-east-1")
+    settings = Settings(_env_file=None, agent_timeout_seconds=agent_timeout)
+    clients, _, _ = make_clients()
+
+    agent = cli._agent(settings, llm_settings, create_llm(llm_settings), clients, None)
+
+    assert agent.config.time_budget_seconds == expected_budget
+    assert agent.config.llm_timeout_seconds == expected_request

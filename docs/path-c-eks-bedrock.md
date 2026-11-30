@@ -84,7 +84,7 @@ The estimate is for `us-east-1` with the defaults. Prices change, and Spot price
 
 That is about USD 5 per day if the cluster keeps running. The first deployment also pulls 1 to 2 GB of images through the NAT gateway, which costs less than USD 0.10.
 
-Bedrock charges per token on top: an investigation costs about USD 0.01 to 0.02 with the default model. Running all five scenarios in a two hour session costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
+Bedrock charges per token on top, at the prices on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/): a measured investigation costs about USD 0.01 to 0.02 with the default model. Running all five scenarios in a two hour session costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
 
 ## Commands
 

@@ -131,7 +131,7 @@ Merge both parts into your existing `route` and `receivers` rather than replacin
 
 ### The published image
 
-Each release publishes the image to `ghcr.io/danlix2000/kube-triage-agent` and the chart to `oci://ghcr.io/danlix2000/charts/kube-triage-agent`, as [releasing.md](releasing.md) describes. The chart uses the image of its own version by default, so `image.repository` and `image.tag` need no change. Check which versions exist:
+Each release publishes the image to `ghcr.io/danlix2000/kube-triage-agent` and the chart to `oci://ghcr.io/danlix2000/charts/kube-triage-agent`, as [Cutting a release](development.md#cutting-a-release) describes. The chart uses the image of its own version by default, so `image.repository` and `image.tag` need no change. Check which versions exist:
 
 ```sh
 helm show chart oci://ghcr.io/danlix2000/charts/kube-triage-agent
@@ -296,20 +296,17 @@ kubectl run ollama-check --rm --attach --restart=Never --image=curlimages/curl:8
   curl --silent --max-time 5 YOUR_OLLAMA_URL/api/tags
 ```
 
-It prints the downloaded models as JSON, then `pod "ollama-check" deleted`. kubectl also prints `If you don't see a command prompt, try pressing enter.`, which you can ignore. On a kind cluster on Linux, `make ollama-bridge` makes the Ollama of your machine reachable at the gateway of the `kind` network, as [Path A](path-a-kind-ollama.md#how-the-agent-reaches-ollama) explains. Use a model that calls tools, and give a model on a CPU without a GPU longer time limits:
+It prints the downloaded models as JSON, then `pod "ollama-check" deleted`. kubectl also prints `If you don't see a command prompt, try pressing enter.`, which you can ignore. On a kind cluster on Linux, `make ollama-bridge` makes the Ollama of your machine reachable at the gateway of the `kind` network, as [Path A](path-a-kind-ollama.md#how-the-agent-reaches-ollama) explains. Use a model that calls tools:
 
 ```yaml
-config:
-  agentTimeoutSeconds: 900
 llm:
   provider: ollama
   region: ""
   model: qwen3:4b-instruct
   baseUrl: YOUR_OLLAMA_URL
-  timeoutSeconds: 900
 ```
 
-On a machine with a GPU, `qwen3:8b` writes better reports, and the default limits of 300 seconds are enough.
+With Ollama, the agent allows 900 seconds for each request and for the investigation by default, which is enough for a CPU without a GPU. On a machine with a GPU, `qwen3:8b` writes better reports.
 
 ## Slack
 
@@ -432,10 +429,10 @@ curl --silent --show-error --header 'Content-Type: application/json' \
 `curl` prints nothing when Alertmanager accepts the alert. Follow the agent:
 
 ```sh
-kubectl --namespace kube-triage logs --follow deployment/kube-triage-agent | grep -v uvicorn.access
+kubectl --namespace kube-triage logs --follow deployment/kube-triage-agent
 ```
 
-About 10 seconds later, the log shows `Alert queued for investigation` with `"alert_name": "KubeTriageTestAlert"`, and when the investigation finishes, the report and `Notification sent` for each notifier. The pod is healthy, so the report usually finds no root cause. With a local model on a CPU without a GPU, the log of the agent fills the context of the model, and the report can reach the time limit and fall back to the evidence alone. A report followed by `Notification sent` confirms the flow either way. The test alert resolves on its own after 5 minutes.
+About 10 seconds later, the log shows `Alert queued for investigation` with `"alert_name": "KubeTriageTestAlert"`, and when the investigation finishes, the report and `Notification sent` for each notifier. The pod is healthy, so the report usually finds no root cause. A report followed by `Notification sent` confirms the flow, whether the model or the evidence fallback wrote it. The test alert resolves on its own after 5 minutes.
 
 ### Through a failing workload
 

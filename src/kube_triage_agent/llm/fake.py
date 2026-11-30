@@ -1,19 +1,28 @@
 """A deterministic chat model for tests and CI."""
 
+import inspect
 import json
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 from pydantic import ConfigDict, Field
 
-# A scripted response: a message, plain text, or a function of the prompt messages.
-FakeResponse = AIMessage | str | Callable[[list[BaseMessage]], AIMessage | str]
+# A scripted response: a message, plain text, or a function of the prompt messages. An
+# async function runs only when the model is awaited, which lets a test hold a call open
+# until it is cancelled. Functions must not block, because the agent awaits the model on
+# its event loop.
+FakeResponse = (
+    AIMessage
+    | str
+    | Callable[[list[BaseMessage]], AIMessage | str]
+    | Callable[[list[BaseMessage]], Awaitable[AIMessage | str]]
+)
 
 REPORT_REQUEST_MARKER = "triage report"
 DEFAULT_FINDINGS = "The gathered evidence is sufficient. No further tool calls are needed."
@@ -66,6 +75,16 @@ class FakeChatModel(BaseChatModel):
         self.script.tools_bound.append(list(names))
         return self.model_copy(update={"tool_names": names, "tools_bound": True})
 
+    def _next_response(self, messages: list[BaseMessage]) -> Any:
+        """Record the prompt and return the next scripted response or a default."""
+        self.script.prompts.append(list(messages))
+        if self.script.responses:
+            response = self.script.responses.popleft()
+            return response(messages) if callable(response) else response
+        if _asks_for_report(messages):
+            return json.dumps(DEFAULT_REPORT)
+        return DEFAULT_FINDINGS
+
     def _generate(
         self,
         messages: list[BaseMessage],
@@ -73,14 +92,24 @@ class FakeChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        self.script.prompts.append(list(messages))
-        if self.script.responses:
-            response = self.script.responses.popleft()
-            if callable(response):
-                response = response(messages)
-        elif _asks_for_report(messages):
-            response = json.dumps(DEFAULT_REPORT)
-        else:
-            response = DEFAULT_FINDINGS
-        message = AIMessage(content=response) if isinstance(response, str) else response
-        return ChatResult(generations=[ChatGeneration(message=message)])
+        response = self._next_response(messages)
+        if inspect.isawaitable(response):
+            raise TypeError("An async scripted response needs ainvoke.")
+        return _result(response)
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        response = self._next_response(messages)
+        if inspect.isawaitable(response):
+            response = await response
+        return _result(response)
+
+
+def _result(response: AIMessage | str) -> ChatResult:
+    message = AIMessage(content=response) if isinstance(response, str) else response
+    return ChatResult(generations=[ChatGeneration(message=message)])

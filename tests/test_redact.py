@@ -3,8 +3,9 @@
 Fake secrets are assembled from parts so that secret scanners do not flag this file.
 """
 
+import importlib
 import re
-import time
+from typing import Any
 
 import pytest
 
@@ -235,15 +236,67 @@ def test_redact_data_redacts_nested_strings_and_sensitive_keys() -> None:
     }
 
 
-def test_redaction_stays_fast_on_pathological_input() -> None:
-    texts = [
+def nested_unbounded_repeats(pattern: re.Pattern[str]) -> list[str]:
+    """Return every unbounded repeat that sits inside another unbounded repeat.
+
+    Such nesting, as in (a+)+, lets the regex engine split the same text in exponentially
+    many ways, so a long input without a match takes practically forever. The check reads
+    the parsed pattern, so it does not depend on the speed of the machine.
+    """
+    parser: Any = importlib.import_module("re._parser")
+    constants: Any = importlib.import_module("re._constants")
+    found: list[str] = []
+
+    def walk(items: Any, inside_unbounded: bool) -> None:
+        for op, value in items:
+            if op in (constants.MAX_REPEAT, constants.MIN_REPEAT):
+                _, high, body = value
+                unbounded = high == constants.MAXREPEAT
+                if unbounded and inside_unbounded:
+                    found.append(str(body))
+                walk(body, inside_unbounded or unbounded)
+            elif op == constants.SUBPATTERN:
+                walk(value[3], inside_unbounded)
+            elif op == constants.BRANCH:
+                for branch in value[1]:
+                    walk(branch, inside_unbounded)
+            elif op in (constants.ASSERT, constants.ASSERT_NOT):
+                walk(value[1], inside_unbounded)
+
+    walk(parser.parse(pattern.pattern, pattern.flags), False)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("pattern", "dangerous"),
+    [
+        (r"(a+)+b", True),
+        (r"(?:x|y*)*z", True),
+        (r"(?:ab+)*?c", True),
+        (r"a+b*c?", False),
+        (r"(?:ab){2,5}c+", False),
+        (r"(?=a*)b{0,40}", False),
+    ],
+)
+def test_the_nesting_check_finds_nested_unbounded_repeats(pattern: str, dangerous: bool) -> None:
+    assert bool(nested_unbounded_repeats(re.compile(pattern))) is dangerous
+
+
+@pytest.mark.parametrize("rule", DEFAULT_RULES, ids=lambda rule: rule.name)
+def test_no_rule_nests_unbounded_repeats(rule: RedactionRule) -> None:
+    assert nested_unbounded_repeats(rule.pattern) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "a." * 20_000,
         '"' + "x" * 20_000,
         "password" * 5_000,
         "-" * 20_000,
         "eyJ" + "a" * 20_000,
-    ]
-    start = time.perf_counter()
-    for text in texts:
-        redact(text)
-    assert time.perf_counter() - start < 5
+    ],
+    ids=["dots", "open quote", "repeated key word", "dashes", "unfinished token"],
+)
+def test_long_inputs_without_a_secret_stay_unchanged(text: str) -> None:
+    assert redact(text) == text

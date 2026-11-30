@@ -16,6 +16,7 @@ from kube_triage_agent.llm import (
     LLMSettings,
     create_llm,
 )
+from kube_triage_agent.llm.settings import default_timeout_seconds
 
 LLM_VARIABLES = (
     "LLM_PROVIDER",
@@ -53,7 +54,34 @@ def test_ollama_is_the_default_provider_with_qwen3_8b_and_thinking_off() -> None
     assert model.num_ctx == 8192
     assert model.num_predict == 4096
     assert model.temperature is None
-    assert model.client_kwargs == {"timeout": 300.0}
+    # A local model on a CPU can need minutes for one request.
+    assert model.client_kwargs == {"timeout": 900.0}
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        (LLMProviderName.OLLAMA, 900.0),
+        (LLMProviderName.BEDROCK, 300.0),
+        (LLMProviderName.ANTHROPIC, 300.0),
+        (LLMProviderName.OPENAI, 300.0),
+        (LLMProviderName.FAKE, 300.0),
+    ],
+)
+def test_request_timeouts_depend_on_the_provider(
+    provider: LLMProviderName, expected: float
+) -> None:
+    assert settings(provider=provider).request_timeout_seconds() == expected
+    assert default_timeout_seconds(provider) == expected
+    assert settings(provider=provider, timeout_seconds=42).request_timeout_seconds() == 42
+
+
+def test_an_empty_timeout_uses_the_default_of_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "")
+
+    assert LLMSettings(_env_file=None).request_timeout_seconds() == 900.0
 
 
 def test_settings_come_from_llm_environment_variables(monkeypatch: pytest.MonkeyPatch) -> None:

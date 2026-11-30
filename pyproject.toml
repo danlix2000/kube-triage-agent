@@ -3,9 +3,9 @@ name = "kube-triage-agent"
 version = "0.1.0"
 description = "An AI agent that investigates Prometheus Alertmanager alerts from Kubernetes with read-only tools and reports a root cause analysis."
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Darshana A" }]
+authors = [{ name = "danlix2000" }]
 requires-python = ">=3.12"
 classifiers = [
     "Development Status :: 3 - Alpha",

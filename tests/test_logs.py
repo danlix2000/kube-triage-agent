@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
-from kube_triage_agent.agent.deadline import call_with_timeout
+from kube_triage_agent.agent.deadline import call_with_deadline
 from kube_triage_agent.logs import (
     JsonFormatter,
+    ProbeAccessFilter,
     configure_json_logging,
     investigation_context,
     investigation_id,
@@ -76,9 +77,12 @@ def test_lines_are_redacted_and_include_exceptions() -> None:
     assert "RuntimeError" in lines[1]["exception"]
 
 
-def test_call_with_timeout_keeps_the_investigation_id() -> None:
+def test_model_calls_keep_the_investigation_id() -> None:
+    async def current() -> str | None:
+        return investigation_id.get()
+
     with investigation_context("inv-3"):
-        assert call_with_timeout(investigation_id.get, 5) == "inv-3"
+        assert call_with_deadline(current, 5) == "inv-3"
 
 
 @pytest.fixture
@@ -86,7 +90,10 @@ def restore_root_logger() -> Iterator[None]:
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
     quiet = {name: logging.getLogger(name).level for name in ("httpx", "httpcore")}
+    access = logging.getLogger("uvicorn.access")
+    access_filters = list(access.filters)
     yield
+    access.filters = access_filters
     for handler in list(root.handlers):
         root.removeHandler(handler)
     for handler in handlers:
@@ -106,3 +113,20 @@ def test_configure_json_logging_writes_json_and_quiets_http_request_logs() -> No
 
     lines = [json.loads(line) for line in stream.getvalue().splitlines()]
     assert [line["message"] for line in lines] == ["hello"]
+
+
+@pytest.mark.usefixtures("restore_root_logger")
+def test_access_lines_of_probes_and_metrics_are_not_logged() -> None:
+    stream = io.StringIO()
+    configure_json_logging(stream=stream)
+    configure_json_logging(stream=stream)
+    access = logging.getLogger("uvicorn.access")
+    line = '%s - "%s %s HTTP/%s" %d'
+
+    for path in ("/healthz", "/readyz", "/metrics", "/metrics?name=kube_triage"):
+        access.info(line, "10.244.1.1:40100", "GET", path, "1.1", 200)
+    access.info(line, "10.244.1.7:52498", "POST", "/webhook/alertmanager", "1.1", 202)
+
+    messages = [json.loads(entry)["message"] for entry in stream.getvalue().splitlines()]
+    assert messages == ['10.244.1.7:52498 - "POST /webhook/alertmanager HTTP/1.1" 202']
+    assert sum(isinstance(item, ProbeAccessFilter) for item in access.filters) == 1

@@ -21,6 +21,7 @@ from kube_triage_agent.evidence import gather_pod_evidence
 from kube_triage_agent.k8s import K8sClients, KubeConfigError, load_clients
 from kube_triage_agent.k8s.pods import DEFAULT_TAIL_LINES, MAX_TAIL_LINES
 from kube_triage_agent.llm import LLM, LLMConfigError, LLMSettings, create_llm
+from kube_triage_agent.llm.settings import default_timeout_seconds
 from kube_triage_agent.logs import configure_json_logging
 from kube_triage_agent.notify import NotifierConfigError, NotifierSettings, create_notifiers
 from kube_triage_agent.prometheus import PrometheusClient
@@ -123,8 +124,9 @@ def _agent(
         prometheus=prometheus,
         config=AgentConfig(
             max_iterations=settings.agent_max_iterations,
-            time_budget_seconds=settings.agent_timeout_seconds,
-            llm_timeout_seconds=llm_settings.timeout_seconds,
+            time_budget_seconds=settings.agent_timeout_seconds
+            or default_timeout_seconds(llm_settings.provider),
+            llm_timeout_seconds=llm_settings.request_timeout_seconds(),
             max_tool_output_chars=settings.max_tool_output_chars,
             max_transcript_chars=llm_settings.max_conversation_chars(),
         ),

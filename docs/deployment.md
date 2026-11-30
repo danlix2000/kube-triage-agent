@@ -6,7 +6,7 @@ This page describes the container image, the Helm chart, and the AWS infrastruct
 
 The [Dockerfile](../Dockerfile) builds the virtual environment with uv in a builder stage and copies it onto `python:3.12.16-slim-trixie`. The final image contains no build tools and no kubectl, runs as the numeric user `10001`, compiles its bytecode at build time, and writes only to `/tmp`, so it works with a read-only root filesystem. It includes every LLM provider and carries the standard OCI labels with the version, the git revision, and the build time.
 
-Each release publishes the image for amd64 and arm64 as `ghcr.io/danlix2000/kube-triage-agent`, tagged with the version, as [releasing.md](releasing.md) describes. The chart pulls this image by default. To run your own build in a cluster other than kind, build it with `make image`, push it to a registry that the cluster can pull from, and set `image.repository` and `image.tag`. `AGENT_IMAGE` sets the name that `make image` builds.
+Each release publishes the image for amd64 and arm64 as `ghcr.io/danlix2000/kube-triage-agent`, tagged with the version, as [Cutting a release](development.md#cutting-a-release) describes. The chart pulls this image by default. To run your own build in a cluster other than kind, build it with `make image`, push it to a registry that the cluster can pull from, and set `image.repository` and `image.tag`. `AGENT_IMAGE` sets the name that `make image` builds.
 
 ## Helm chart
 
@@ -30,7 +30,7 @@ All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yam
 | `config.prometheusUrl` | empty | Prometheus API that the agent queries. Empty skips the metrics. |
 | `config.notifiers` | `console` | Notifiers that receive each report |
 | `config.dedupCooldownMinutes`, `config.maxConcurrentInvestigations` | `30`, `2` | Deduplication and concurrency of the webhook server |
-| `config.agentMaxIterations`, `config.agentTimeoutSeconds` | `5`, `300` | Limits of the investigation loop |
+| `config.agentMaxIterations`, `config.agentTimeoutSeconds`, `llm.timeoutSeconds` | `5`, then empty for the default of the provider: 900 seconds for Ollama and 300 for hosted providers | Limits of the investigation loop and of each model request |
 | `llm.provider`, `llm.model`, `llm.baseUrl`, `llm.region` | `ollama`, then the provider defaults | Model that the agent uses |
 | `rbac.readConfigMaps` | `false` | Also allows reading ConfigMaps |
 | `serviceMonitor.enabled`, `serviceMonitor.labels` | `true`, none | Creates a ServiceMonitor for the Prometheus Operator, with the labels that the Prometheus selects |

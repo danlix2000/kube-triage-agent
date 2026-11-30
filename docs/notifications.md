@@ -40,7 +40,7 @@ export NOTIFIERS=console,slack
 KUBE_TRIAGE_KUBE_CONTEXT=kind-kube-triage make run
 ```
 
-On a machine without a GPU, also export `LLM_MODEL=qwen3:4b-instruct`, `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS=900`, and `LLM_TIMEOUT_SECONDS=900`, as [Path A](path-a-kind-ollama.md#raise-the-time-limits-on-a-machine-without-a-gpu) explains. For [Path B](path-b-kind-bedrock.md), export `AWS_PROFILE` as well. The `.env` file of Path B already selects Bedrock and the cluster. The server logs `Investigation workers started` with `"notifiers": ["console", "slack"]`. If it exits with `Invalid server configuration`, `SLACK_WEBHOOK_URL` is not set in this terminal.
+On a machine without a GPU, also export `LLM_MODEL=qwen3:4b-instruct`, as [Path A](path-a-kind-ollama.md#choose-and-download-the-model) explains. For [Path B](path-b-kind-bedrock.md), export `AWS_PROFILE` as well. The `.env` file of Path B already selects Bedrock and the cluster. The server logs `Investigation workers started` with `"notifiers": ["console", "slack"]`. If it exits with `Invalid server configuration`, `SLACK_WEBHOOK_URL` is not set in this terminal.
 
 In a second terminal, apply a scenario and send a test alert for its pod:
 

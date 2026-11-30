@@ -44,7 +44,9 @@ config:
   k8sTimeoutSeconds: 10
   maxToolOutputChars: 8000
   agentMaxIterations: 5
-  agentTimeoutSeconds: 300
+  # Time budget of the investigation loop in seconds. Empty uses the default of the LLM
+  # provider: 900 for ollama and 300 for hosted providers.
+  agentTimeoutSeconds: ""
   dedupCooldownMinutes: 30
   maxConcurrentInvestigations: 2
   # Comma separated list of notifiers: console and slack. The slack notifier reads
@@ -63,7 +65,9 @@ llm:
   region: ""
   temperature: ""
   thinking: false
-  timeoutSeconds: 300
+  # Time limit of each model request in seconds. Empty uses the default of the provider:
+  # 900 for ollama and 300 for hosted providers.
+  timeoutSeconds: ""
   maxTokens: ""
   contextWindow: 8192
 

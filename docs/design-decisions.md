@@ -30,7 +30,7 @@ Each entry records one decision in a short architecture decision record: the con
 
 **Context.** An unbounded agent loop can run for a long time, repeat the same tool call, or grow its conversation beyond the context window of the model. That costs money with hosted models, blocks a worker with local models, and delays the report during an incident.
 
-**Decision.** The investigation loop stops after 5 model turns or 300 seconds, whichever comes first. Each model turn may call at most 5 tools, each model request has its own timeout, and the conversation is capped at 40,000 characters for hosted models and at a size derived from the context window for Ollama. Tool output is shortened to the room that is left.
+**Decision.** The investigation loop stops after 5 model turns or when its time budget runs out, whichever comes first. The budget is 900 seconds with Ollama, because a local model on a CPU can need minutes for one request, and 300 seconds with hosted providers. A model request that reaches its limit is cancelled, which also closes its connection, so a local model server never keeps working on a request that nobody waits for. Each model turn may call at most 5 tools, each model request has its own timeout, and the conversation is capped at 40,000 characters for hosted models and at a size derived from the context window for Ollama. Tool output is shortened to the room that is left.
 
 **Consequences.** Every investigation ends with a report in bounded time and at a bounded cost, at most about 85,000 input tokens with the defaults. The report records why the loop stopped. An investigation that needs more depth stops at the limit, and the limits can be raised with `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS`.
 
@@ -46,9 +46,9 @@ Each entry records one decision in a short architecture decision record: the con
 
 **Context.** New AWS accounts often have a tokens-per-minute quota of zero for the newest Claude models, which blocks every call until AWS raises it. A default that fails on a fresh account makes the first experience with Bedrock a quota request.
 
-**Decision.** The `bedrock` provider and the EKS deployment default to Claude Haiku 4.5 through the `us.` inference profile, which has a quota above zero on most accounts. Claude Haiku 5.5 is the lower cost option for accounts with a quota for it: its price per token is about a tenth of Claude Haiku 4.5. Switching takes one variable locally and two Terraform variables on EKS.
+**Decision.** The `bedrock` provider and the EKS deployment default to Claude Haiku 4.5 through the `us.` inference profile, which has a quota above zero on most accounts. Claude Haiku 5.5 is the lower cost option for accounts with a quota for it, as the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/) shows. Switching takes one variable locally and two Terraform variables on EKS.
 
-**Consequences.** An investigation costs about USD 0.01 to 0.02 with the default. Claude Haiku 4.5 needs the Anthropic use case form once per account, and it is an older model, so its lifecycle status needs a check from time to time. Tests keep the defaults of the code, the Helm values, and the Terraform variables in sync.
+**Consequences.** A measured investigation costs about USD 0.01 to 0.02 with the default. Claude Haiku 4.5 needs the Anthropic use case form once per account, and it is an older model, so its lifecycle status needs a check from time to time. Tests keep the defaults of the code, the Helm values, and the Terraform variables in sync.
 
 ## The Python client instead of kubectl
 

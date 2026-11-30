@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/danlix2000/kube-triage-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/danlix2000/kube-triage-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/danlix2000/kube-triage-agent)](https://github.com/danlix2000/kube-triage-agent/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 
 kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, node conditions, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS.
@@ -121,15 +121,12 @@ ollama pull qwen3:8b
 make up
 ```
 
-On a laptop without a GPU, `qwen3:8b` is too slow for the default time limits. Use the smaller model instead, and give the agent 900 seconds per investigation and per model request:
+On a laptop without a GPU, use the smaller model instead. `make up` passes `LLM_MODEL` to the agent:
 
 ```sh
 ollama pull qwen3:4b-instruct
 export LLM_MODEL=qwen3:4b-instruct
 make up
-helm upgrade kube-triage-agent deploy/helm/kube-triage-agent --kube-context kind-kube-triage \
-  --namespace kube-triage --reuse-values \
-  --set config.agentTimeoutSeconds=900 --set llm.timeoutSeconds=900 --wait
 ```
 
 `make up` creates the kind cluster, installs Prometheus, Alertmanager, and Grafana with the demo alert rules, builds the agent image, and deploys the agent. It takes about 5 to 10 minutes and ends with the agent pod `Running`. On Linux, it also prints a warning that Ollama does not answer. Fix that with the Ollama bridge, in a second terminal that you leave open. macOS with Docker Desktop does not need it:
@@ -145,7 +142,7 @@ make scenario NAME=crashloop
 make logs
 ```
 
-About two minutes later, the agent logs `Alert queued for investigation`, and when the investigation finishes, it prints the report. On a CPU without a GPU, the investigation takes about 10 minutes. `make clean` deletes the cluster again. [Path A](docs/path-a-kind-ollama.md) explains each command, what you should see, and what to do when something goes wrong.
+About two minutes later, the agent logs `Alert queued for investigation`, and when the investigation finishes, it prints the report. On a laptop CPU without a GPU, the local investigation takes several minutes, and the agent gives a local model up to 900 seconds per request. With a GPU, it takes seconds. `make clean` deletes the cluster again. [Path A](docs/path-a-kind-ollama.md) explains each command, what you should see, and what to do when something goes wrong.
 
 ## Get reports in Slack
 
@@ -164,7 +161,7 @@ The agent reads every setting from environment variables, and from a `.env` file
 | `KUBE_TRIAGE_PROMETHEUS_TIMEOUT_SECONDS` | `10` | Timeout of each Prometheus query |
 | `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS` | `8000` | Maximum size in characters of each tool output, after redaction. The minimum is 500. |
 | `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` | `5` | Maximum number of model turns in the investigation loop, from 1 to 20 |
-| `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `300` | Time budget of the investigation loop. The report is written after the loop ends. |
+| `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `900` for ollama, `300` otherwise | Time budget of the investigation loop. The report is written after the loop ends. |
 | `KUBE_TRIAGE_SERVER_HOST` | `127.0.0.1` | Address of the webhook server. The container uses `0.0.0.0`. |
 | `KUBE_TRIAGE_SERVER_PORT` | `8080` | Port of the webhook server |
 | `KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES` | `30` | Minutes during which an alert with the same fingerprint is not investigated again. `0` turns deduplication off. |
@@ -178,7 +175,7 @@ The agent reads every setting from environment variables, and from a `.env` file
 | `LLM_REGION` | AWS configuration | AWS region for bedrock. It must match the prefix of the inference profile, such as `us-east-1` for `us.`. |
 | `LLM_TEMPERATURE` | model default | Sampling temperature from 0 to 2. Leave it empty for anthropic and bedrock, because current Claude models reject it. |
 | `LLM_THINKING` | `false` | Thinking mode of Ollama models. Off keeps CPU-only machines fast. |
-| `LLM_TIMEOUT_SECONDS` | `300` | Timeout of each model request |
+| `LLM_TIMEOUT_SECONDS` | `900` for ollama, `300` otherwise | Timeout of each model request. A request that reaches it is cancelled, which also stops the generation in Ollama. |
 | `LLM_MAX_TOKENS` | provider default | Maximum output tokens per request: 4096 for ollama and openai, 16000 for anthropic and bedrock |
 | `LLM_CONTEXT_WINDOW` | `8192` | Context window in tokens that Ollama allocates. The investigation is kept small enough to fit. |
 | `LLM_API_KEY` | empty | API key for anthropic and openai. Empty uses `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. |
@@ -192,6 +189,7 @@ The make targets read these variables:
 | `NAME` | `make scenario` | none | Name of the scenario to apply, such as `crashloop` |
 | `POD` | `make send-test-alert` | the pod of the sample alert | Name of the pod that the test alert names |
 | `LLM_PROVIDER`, `LLM_MODEL` | `make deploy`, `make up` | `ollama`, provider default | Provider and model of the agent in the kind cluster |
+| `LLM_TIMEOUT_SECONDS`, `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `make deploy`, `make up` | provider default | Time limits of the agent in the kind cluster |
 | `OLLAMA_URL` | `make deploy`, `make up` | detected | URL at which the agent pod reaches Ollama |
 | `AGENT_IMAGE` | `make image`, `make load`, `make deploy` | `kube-triage-agent:dev` | Name and tag of the agent image |
 | `AGENT_PLATFORM` | `make image` | the local platform | Platform of the image, such as `linux/amd64` |
@@ -234,7 +232,7 @@ On the kind cluster, `make scenarios` lists them, `make scenario NAME=<name>` ap
 | Amazon EKS with Bedrock | Claude Haiku 4.5 through EKS Pod Identity | Automatically, from Alertmanager to the agent in the cluster | EKS 1.37, Terraform 1.14, AWS provider 6 |
 | An existing cluster with the kube-prometheus-stack, installed with Path D | `qwen3:4b-instruct` on an existing Ollama endpoint | Automatically, from the PrometheusRule and the AlertmanagerConfig of the chart | kind 0.33.0, Kubernetes 1.37, kube-prometheus-stack 94.2.1, Prometheus Operator 0.95 |
 
-On a laptop CPU without a GPU, use `qwen3:4b-instruct` with time limits of 900 seconds, as the [Quick start](#quick-start) shows. The end-to-end workflow in CI creates a kind cluster on every pull request, deploys the agent with the `fake` provider, applies the crashloop scenario, and waits for the completed investigation.
+On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#quick-start) shows. The agent then allows 900 seconds per model request by default. The end-to-end workflow in CI creates a kind cluster on every pull request, deploys the agent with the `fake` provider, applies the crashloop scenario, and waits for the completed investigation.
 
 ## Documentation
 
@@ -248,7 +246,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct` with time limits of 900 s
 | [docs/design-decisions.md](docs/design-decisions.md) | Why the agent is built the way it is |
 | [docs/deployment.md](docs/deployment.md) | The container image, the Helm chart, and the AWS infrastructure |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Known problems and their fixes |
-| [docs/releasing.md](docs/releasing.md) | How a release is published |
+| [docs/development.md](docs/development.md) | The development setup, the checks, CI, and cutting a release |
 
 ## Development
 
@@ -264,11 +262,7 @@ examples/                example values for installing into an existing cluster
 scripts/                 the logic behind the make targets
 ```
 
-The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `make install` sets up the environment, and `make lint`, `make test`, and `make check-style` run the checks that CI runs. [CONTRIBUTING.md](CONTRIBUTING.md) describes the development setup, every check, and the CI workflows.
-
-## Contributing
-
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and the writing rules, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Use the issue forms to report bugs or propose features, and report security vulnerabilities privately as [SECURITY.md](SECURITY.md) describes.
+The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `make install` sets up the environment, and `make lint`, `make test`, and `make check-style` run the checks that CI runs. [docs/development.md](docs/development.md) describes the development setup, every check, the CI workflows, and how to cut a release. Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Roadmap
 
@@ -279,4 +273,4 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workf
 
 ## License
 
-kube-triage-agent is released under the [MIT License](LICENSE).
+kube-triage-agent is released under the [Apache License 2.0](LICENSE).

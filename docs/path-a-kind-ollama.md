@@ -29,7 +29,15 @@ The machine needs about 10 GB of free memory and 15 GB of free disk space: about
 
 Free. Everything runs on your machine, and the model runs in Ollama without an API key.
 
-Creating the cluster and the monitoring stack takes about 5 to 10 minutes, mostly for downloading images. The duration of an investigation depends on your hardware. A GPU or Apple silicon makes the model much faster. On a laptop CPU without a GPU, an investigation with `qwen3:4b-instruct` took about 9 minutes on a 4-core Intel Core i5, which needs the longer time limits that [Raise the time limits on a machine without a GPU](#raise-the-time-limits-on-a-machine-without-a-gpu) sets. `qwen3:8b` is slower still on such a machine.
+Creating the cluster and the monitoring stack takes about 5 to 10 minutes, mostly for downloading images. How long an investigation takes depends on where the model runs:
+
+| Where the model runs | Duration of one investigation |
+| --- | --- |
+| A laptop CPU without a GPU, with `qwen3:4b-instruct` | Several minutes. On a 4-core Intel Core i5 laptop, an investigation took about 10 minutes. |
+| A GPU supported by Ollama, or Apple silicon | Seconds |
+| Claude on Amazon Bedrock, as in [Path B](path-b-kind-bedrock.md) | About 10 seconds |
+
+The agent gives a local model up to 900 seconds for each request and for the investigation, so a slow CPU still produces a report written by the model.
 
 ## Commands
 
@@ -88,6 +96,8 @@ export LLM_MODEL=qwen3:4b-instruct
 
 Ollama downloads about 2.5 GB and ends with `success`. The export prints nothing.
 
+`make up` and `make deploy` pass `LLM_MODEL` to the agent, and also `LLM_TIMEOUT_SECONDS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` when you export them. Without them, the agent uses 900 seconds for each model request and for the investigation loop with Ollama, which suits a CPU without a GPU.
+
 ### Create the cluster, the monitoring stack, and the agent
 
 ```sh
@@ -132,22 +142,6 @@ The agent reaches Ollama at http://172.18.0.1:11434. Press Ctrl+C to stop the br
 
 The address is the gateway of the `kind` Docker network on your machine and can differ. Leave the bridge running while you use the agent. It forwards only the address that the cluster uses to Ollama, so Ollama stays unreachable from other machines on your network. [design-decisions.md](design-decisions.md#a-socat-bridge-instead-of-exposing-ollama-on-the-network) explains the choice.
 
-### Raise the time limits on a machine without a GPU
-
-Skip this on a machine with a GPU or Apple silicon. The agent gives the investigation loop 300 seconds and each model request 300 seconds. On a CPU without a GPU, a single request of the model can take longer, and the agent then writes its report from the evidence alone, without the model. Back in the first terminal, raise both limits to 900 seconds:
-
-```sh
-helm upgrade kube-triage-agent deploy/helm/kube-triage-agent \
-  --kube-context kind-kube-triage \
-  --namespace kube-triage \
-  --reuse-values \
-  --set config.agentTimeoutSeconds=900 \
-  --set llm.timeoutSeconds=900 \
-  --wait
-```
-
-Helm prints `Release "kube-triage-agent" has been upgraded. Happy Helming!` and replaces the agent pod. `--reuse-values` keeps the model and the Ollama URL that `make up` set. `make deploy` and `make up` reset the limits to their defaults, so run this command again after either of them.
-
 ### Trigger a demo incident
 
 Back in the first terminal:
@@ -172,7 +166,7 @@ The scenario deploys an app that exits on start, because a required environment 
 make logs
 ```
 
-The command follows the log of the agent until you press Ctrl+C. It prints JSON log lines and the plain text reports. Most lines come from the `uvicorn.access` logger and record the health probes and the metrics scrapes, such as `"GET /readyz HTTP/1.1" 200`. To hide them, run `make logs | grep -v uvicorn.access` instead.
+The command follows the log of the agent until you press Ctrl+C. It prints JSON log lines and the plain text reports. The requests of the health probes and the metrics scrapes are not logged, so the log shows only startup, alerts, and investigations.
 
 About two minutes after the scenario started, Alertmanager sends the alert and the agent logs:
 
@@ -264,7 +258,7 @@ POD=$(kubectl --context kind-kube-triage --namespace demo get pods \
 uv run kube-triage inspect --context kind-kube-triage --namespace demo --pod "$POD"
 ```
 
-Run the full investigation and print the report. `--alert-name` selects the evidence that the agent gathers first, as the matching alert would. On a machine without a GPU, run `export KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS=900 LLM_TIMEOUT_SECONDS=900` first, and keep `LLM_MODEL=qwen3:4b-instruct` exported:
+Run the full investigation and print the report. `--alert-name` selects the evidence that the agent gathers first, as the matching alert would. On a machine without a GPU, keep `LLM_MODEL=qwen3:4b-instruct` exported:
 
 ```sh
 uv run kube-triage investigate --context kind-kube-triage --namespace demo --pod "$POD" \
@@ -312,5 +306,5 @@ Stop `make logs`, `make ollama-bridge`, and any port-forward with Ctrl+C. Then r
 | The report says `Generated by fallback` and the errors name `ConnectError` | The pod cannot reach Ollama. On Linux, start `make ollama-bridge`. [Details](troubleshooting.md#the-agent-cannot-reach-ollama) |
 | `make ollama-bridge` says that socat is not installed | Install [socat](prerequisites.md#socat). |
 | No `Alert queued for investigation` line appears | Check the alert in Alertmanager and wait about two minutes after the scenario starts. [Details](troubleshooting.md#no-report-appears) |
-| The last line of the report contains `stop reason time_limit` and the report says `Generated by fallback` | The model is too slow for the default limits. Use `qwen3:4b-instruct` and [raise the time limits](#raise-the-time-limits-on-a-machine-without-a-gpu). [Details](troubleshooting.md#the-investigation-stops-at-the-time-limit) |
+| The last line of the report contains `stop reason time_limit` and the report says `Generated by fallback` | The model is too slow even for the limits of 900 seconds. Use `qwen3:4b-instruct`, or raise the limits. [Details](troubleshooting.md#the-investigation-stops-at-the-time-limit) |
 | The agent pod shows `ErrImageNeverPull` | Run `make image load deploy`. [Details](troubleshooting.md#the-agent-pod-does-not-start) |

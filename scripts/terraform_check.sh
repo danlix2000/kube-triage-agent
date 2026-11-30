@@ -13,7 +13,7 @@ for tool in terraform tflint uv
 do
     if ! command -v "$tool" >/dev/null 2>&1
     then
-        echo "${tool} is not installed. CONTRIBUTING.md lists the tools that make terraform-check needs." >&2
+        echo "${tool} is not installed. docs/development.md lists the tools that make terraform-check needs." >&2
         exit 1
     fi
 done

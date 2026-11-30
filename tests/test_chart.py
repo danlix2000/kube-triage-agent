@@ -397,3 +397,15 @@ def test_example_values_for_an_existing_cluster_render_every_operator_resource()
     for kind in ("ServiceMonitor", "PrometheusRule", "AlertmanagerConfig"):
         assert manifests[kind]["metadata"]["labels"]["release"] == "kube-prometheus-stack"
     assert manifests["AlertmanagerConfig"]["metadata"]["namespace"] == "monitoring"
+
+
+def test_time_limits_default_to_the_provider_and_can_be_set() -> None:
+    default = environment(render())
+    explicit = environment(
+        render("--set", "llm.timeoutSeconds=1200", "--set", "config.agentTimeoutSeconds=1500")
+    )
+
+    assert "LLM_TIMEOUT_SECONDS" not in default
+    assert "KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS" not in default
+    assert explicit["LLM_TIMEOUT_SECONDS"] == "1200"
+    assert explicit["KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS"] == "1500"

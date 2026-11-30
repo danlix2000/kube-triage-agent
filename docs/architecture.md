@@ -81,7 +81,7 @@ sequenceDiagram
     W->>K: gather_evidence reads pod status, events, logs, and owner
     W->>P: Query memory and restart metrics when relevant
     W->>W: Redact and truncate every tool output
-    loop investigate, at most 5 model turns within 300 seconds
+    loop investigate, at most 5 model turns within the time budget
         W->>M: Alert, evidence, and read-only tool definitions
         M-->>W: Tool calls, or a final answer
         W->>K: Run the requested read-only tools
@@ -179,12 +179,12 @@ A bounded tool-calling loop. The model sees the alert and the gathered evidence 
 | Limit | Default | Setting |
 | --- | --- | --- |
 | Model turns | 5 | `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` |
-| Total time of the loop | 300 seconds | `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` |
-| Time of one model request | 300 seconds | `LLM_TIMEOUT_SECONDS` |
+| Total time of the loop | 900 seconds for Ollama, 300 seconds for hosted providers | `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` |
+| Time of one model request | 900 seconds for Ollama, 300 seconds for hosted providers | `LLM_TIMEOUT_SECONDS` |
 | Tool calls per model turn | 5 | |
 | Size of the conversation | 15,360 characters for Ollama with the default context window of 8192 tokens, 40,000 characters for hosted models | `LLM_CONTEXT_WINDOW` |
 
-A model request that exceeds the remaining time is abandoned, so the time limit holds even when the model does not answer. Tool output is shortened to the room left in the conversation, so the conversation never outgrows the context window of the model.
+A model request that exceeds the remaining time is cancelled, so the time limit holds even when the model does not answer. Model requests run as tasks on an event loop in a thread of their own, and cancelling a task closes its HTTP connection. Ollama then stops generating, so the next request, such as the request for the report, does not wait behind the abandoned one. Tool output is shortened to the room left in the conversation, so the conversation never outgrows the context window of the model.
 
 ### report
 
@@ -251,7 +251,7 @@ With Ollama, no evidence leaves your machine. With Bedrock and the `us.` inferen
 
 ## Logging and metrics
 
-The server writes one JSON object per line to stderr, and the console notifier writes reports to stdout. Every line has the fields `time`, `level`, `logger`, `message`, and `investigation_id`, plus fields specific to the message, such as `alert_name` and `fingerprint`. Lines outside an investigation, such as the startup and request lines, have `null` as the investigation ID. Messages are redacted before they are written.
+The server writes one JSON object per line to stderr, and the console notifier writes reports to stdout. Every line has the fields `time`, `level`, `logger`, `message`, and `investigation_id`, plus fields specific to the message, such as `alert_name` and `fingerprint`. Lines outside an investigation, such as the startup and request lines, have `null` as the investigation ID. Messages are redacted before they are written. The requests of `/healthz`, `/readyz`, and `/metrics`, which the probes and Prometheus send every few seconds, are not logged.
 
 ```json
 {"time": "2026-11-30T13:05:12.418+00:00", "level": "info", "logger": "kube_triage_agent.server", "message": "Investigation completed", "investigation_id": "5b0e0c4f2d9a4a3f9c1e7d2b8a6f4c3e", "alert_name": "ContainerCrashLooping", "target": "demo/payments-api-7fd767d755-fxhq5", "fingerprint": "d0f1f352d918a6d4", "root_cause_category": "missing_config", "confidence": "high", "generated_by": "llm", "stop_reason": "model_finished", "duration_seconds": 41.7}

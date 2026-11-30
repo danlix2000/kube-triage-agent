@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 
 from kube_triage_agent.agent.alert import parse_alert
 from kube_triage_agent.agent.context import ToolContext
-from kube_triage_agent.agent.deadline import DeadlineExceededError, call_with_timeout
+from kube_triage_agent.agent.deadline import DeadlineExceededError, call_with_deadline
 from kube_triage_agent.agent.gather import gather_evidence
 from kube_triage_agent.agent.models import (
     EvidenceRecord,
@@ -200,8 +200,8 @@ class TriageAgent:
                 stop_reason = "time_limit"
                 break
             try:
-                reply = call_with_timeout(
-                    partial(model.invoke, list(messages)),
+                reply = call_with_deadline(
+                    partial(model.ainvoke, list(messages)),
                     min(remaining, self.config.llm_timeout_seconds),
                 )
             except DeadlineExceededError:
@@ -290,8 +290,8 @@ class TriageAgent:
         while attempts < REPORT_ATTEMPTS:
             attempts += 1
             try:
-                reply = call_with_timeout(
-                    partial(model.invoke, list(messages)),
+                reply = call_with_deadline(
+                    partial(model.ainvoke, list(messages)),
                     self.config.llm_timeout_seconds,
                 )
             except Exception as error:

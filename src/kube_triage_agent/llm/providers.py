@@ -86,7 +86,7 @@ def _ollama(settings: LLMSettings, model_name: str, max_tokens: int | None) -> B
         reasoning=settings.thinking,
         num_ctx=settings.context_window,
         num_predict=max_tokens,
-        client_kwargs={"timeout": settings.timeout_seconds},
+        client_kwargs={"timeout": settings.request_timeout_seconds()},
         **_optional(temperature=settings.temperature),
     )
 
@@ -99,7 +99,7 @@ def _anthropic(settings: LLMSettings, model_name: str, max_tokens: int | None) -
     return ChatAnthropic(
         model_name=model_name,
         max_tokens_to_sample=max_tokens or 16000,
-        timeout=settings.timeout_seconds,
+        timeout=settings.request_timeout_seconds(),
         max_retries=2,
         **_optional(
             api_key=settings.api_key,
@@ -118,7 +118,7 @@ def _bedrock(settings: LLMSettings, model_name: str, max_tokens: int | None) -> 
         max_tokens=max_tokens,
         config=Config(
             connect_timeout=10,
-            read_timeout=settings.timeout_seconds,
+            read_timeout=settings.request_timeout_seconds(),
             retries={"max_attempts": 2, "mode": "standard"},
         ),
         **_optional(
@@ -134,7 +134,7 @@ def _openai(settings: LLMSettings, model_name: str, max_tokens: int | None) -> B
 
     return ChatOpenAI(
         model=model_name,
-        timeout=settings.timeout_seconds,
+        timeout=settings.request_timeout_seconds(),
         max_retries=2,
         max_completion_tokens=max_tokens,
         **_optional(

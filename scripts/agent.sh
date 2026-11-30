@@ -66,6 +66,15 @@ deploy() {
     then
         set -- "$@" --set-string "llm.model=${LLM_MODEL}"
     fi
+    # Without these variables, the agent uses the time limits of its provider.
+    if [ -n "${LLM_TIMEOUT_SECONDS:-}" ]
+    then
+        set -- "$@" --set "llm.timeoutSeconds=${LLM_TIMEOUT_SECONDS}"
+    fi
+    if [ -n "${KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS:-}" ]
+    then
+        set -- "$@" --set "config.agentTimeoutSeconds=${KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS}"
+    fi
     # The image ID changes with every build, so a rebuilt image under the same tag
     # replaces the running pod.
     image_id=$(docker image inspect --format '{{.Id}}' "$AGENT_IMAGE" 2>/dev/null || true)

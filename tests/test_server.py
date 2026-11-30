@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from kube_triage_agent.agent import TriageReport, parse_alert
 from kube_triage_agent.agent.alert import label_fingerprint
-from kube_triage_agent.agent.deadline import call_with_timeout
+from kube_triage_agent.agent.deadline import call_with_deadline
 from kube_triage_agent.logs import JsonFormatter
 from kube_triage_agent.notify import NotificationError, Notifier, NotifierSettings
 from kube_triage_agent.server import (
@@ -480,10 +480,13 @@ def test_every_log_line_of_an_investigation_carries_its_id() -> None:
     root.addHandler(handler)
     root.setLevel(logging.INFO)
 
+    async def model_call() -> None:
+        logging.getLogger("tests.llm").info("Model called")
+
     def investigate(alert: Mapping[str, Any]) -> TriageReport:
         logging.getLogger("tests.agent").info("Evidence gathered")
-        # LLM calls run in a thread of their own, which must keep the ID.
-        call_with_timeout(lambda: logging.getLogger("tests.llm").info("Model called"), 5)
+        # LLM calls run on an event loop in a thread of its own, which must keep the ID.
+        call_with_deadline(model_call, 5)
         return investigate_ok(alert)
 
     service = InvestigationService(investigate, [RecordingNotifier()])

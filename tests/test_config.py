@@ -15,6 +15,7 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "KUBE_TRIAGE_PROMETHEUS_URL",
         "KUBE_TRIAGE_PROMETHEUS_TIMEOUT_SECONDS",
         "KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS",
+        "KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -27,6 +28,16 @@ def test_defaults() -> None:
     assert settings.k8s_timeout_seconds == 10
     assert settings.prometheus_url is None
     assert settings.max_tool_output_chars == DEFAULT_MAX_TOOL_OUTPUT_CHARS
+    # The time budget of the investigation defaults to the default of the LLM provider.
+    assert settings.agent_timeout_seconds is None
+
+
+def test_an_empty_agent_timeout_uses_the_default_of_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS", "")
+
+    assert Settings(_env_file=None).agent_timeout_seconds is None
 
 
 def test_values_come_from_prefixed_environment_variables(

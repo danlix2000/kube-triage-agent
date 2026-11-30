@@ -9,7 +9,7 @@ home: https://github.com/danlix2000/kube-triage-agent
 sources:
   - https://github.com/danlix2000/kube-triage-agent
 maintainers:
-  - name: Darshana A
+  - name: danlix2000
     url: https://github.com/danlix2000
 keywords:
   - alertmanager

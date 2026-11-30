@@ -1,5 +1,6 @@
 """Tests for the nodes of the triage agent, using the fake LLM provider."""
 
+import asyncio
 import json
 import time
 from collections.abc import Callable, Iterator
@@ -354,21 +355,57 @@ def test_investigate_enforces_the_time_budget() -> None:
     assert update["stop_reason"] == "time_limit"
 
 
-def test_investigate_abandons_a_model_call_that_exceeds_the_time_budget() -> None:
-    def slow(messages: list[BaseMessage]) -> str:
-        time.sleep(1.0)
-        return "too late"
+async def wait_until_cancelled(cancelled: list[bool]) -> str:
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        cancelled.append(True)
+        raise
+    return "never"
+
+
+def test_investigate_cancels_a_model_call_that_exceeds_the_time_budget() -> None:
+    cancelled: list[bool] = []
+
+    async def slow(messages: list[BaseMessage]) -> str:
+        return await wait_until_cancelled(cancelled)
 
     agent, _, _, _ = make_agent(slow, config=AgentConfig(time_budget_seconds=0.2))
     state = state_for(agent)
 
-    started = time.monotonic()
     update = agent.investigate(state)
 
-    assert time.monotonic() - started < 0.9
+    assert cancelled == [True]
     assert update["iterations"] == 0
     assert update["stop_reason"] == "time_limit"
     assert "time budget" in update["errors"][0]
+
+
+def test_a_model_call_that_times_out_does_not_delay_the_report() -> None:
+    # A model server that serves one request at a time, like Ollama on a CPU.
+    slot = asyncio.Lock()
+    cancelled: list[bool] = []
+
+    async def stuck(messages: list[BaseMessage]) -> str:
+        async with slot:
+            return await wait_until_cancelled(cancelled)
+
+    async def report(messages: list[BaseMessage]) -> str:
+        async with slot:
+            return json.dumps(VALID_REPORT)
+
+    agent, _, _, _ = make_agent(
+        stuck, report, config=AgentConfig(time_budget_seconds=0.2, llm_timeout_seconds=30)
+    )
+
+    result = agent.run(alert())
+
+    # Had the investigation call kept the slot, the report call would have waited for it
+    # until its own limit and the report would have fallen back to the evidence.
+    assert cancelled == [True]
+    assert result.metadata.stop_reason == "time_limit"
+    assert result.metadata.generated_by == "llm"
+    assert result.root_cause_category.value == "missing_config"
 
 
 def test_investigate_records_model_errors() -> None:
