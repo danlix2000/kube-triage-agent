@@ -16,7 +16,10 @@ class LLMProviderName(StrEnum):
 
 DEFAULT_MODELS = {
     LLMProviderName.OLLAMA: "qwen3:8b",
-    LLMProviderName.BEDROCK: "anthropic.claude-opus-5-5",
+    # Current Claude models on Bedrock are called through an inference profile, not by
+    # model ID. The us. prefix works only from a US region. The AWS deployment uses the
+    # same default.
+    LLMProviderName.BEDROCK: "us.anthropic.claude-haiku-5-5",
     LLMProviderName.ANTHROPIC: "claude-opus-5-5",
     LLMProviderName.FAKE: "fake",
 }

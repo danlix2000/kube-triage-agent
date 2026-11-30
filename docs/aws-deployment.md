@@ -165,7 +165,7 @@ bedrock_inference_profile_id = "us.anthropic.claude-opus-5-5"
 
 Then make the first call of [Bedrock model access](#bedrock-model-access) with `--model-id us.anthropic.claude-opus-5-5`, and run `make aws-up`. Terraform changes the IAM policy of the agent in place, and Helm restarts the agent with the new model. `make aws-up` always passes the region and the profile from Terraform to the agent, so the IAM policy and the agent name the same model.
 
-For another model or region, use a model and an inference profile that the Bedrock model card lists for the region, and check that the profile exists:
+For another model or region, use a model and an inference profile that the Bedrock model card lists for the region. The prefix of the profile must match the region: `us.` for a US region such as the default `us-east-1`, `eu.` for an EU region, and so on, as [agent.md](agent.md#bedrock-inference-profiles) explains. Check that the profile exists:
 
 ```sh
 aws bedrock list-inference-profiles --region us-east-1 \

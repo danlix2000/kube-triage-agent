@@ -121,12 +121,12 @@ def test_anthropic_provider_defaults_to_claude_opus_without_sampling_parameters(
     assert model.default_request_timeout == 300.0
 
 
-def test_bedrock_provider_uses_the_region_and_bedrock_model_id() -> None:
+def test_bedrock_provider_uses_the_region_and_the_haiku_inference_profile() -> None:
     llm = create_llm(settings(provider="bedrock", region="us-east-1"))
 
     model: Any = llm.model
     assert type(model).__name__ == "ChatBedrockConverse"
-    assert model.model_id == "anthropic.claude-opus-5-5"
+    assert model.model_id == "us.anthropic.claude-haiku-5-5"
     assert model.region_name == "us-east-1"
     assert model.temperature is None
 

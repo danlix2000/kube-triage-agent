@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from kube_triage_agent.llm.settings import DEFAULT_MODELS, LLMProviderName
+
 ROOT = Path(__file__).resolve().parent.parent
 TERRAFORM = ROOT / "deploy" / "aws" / "terraform"
 AWS_VALUES = ROOT / "deploy" / "helm" / "kube-triage-agent" / "values-aws.yaml"
@@ -55,6 +57,13 @@ def test_helm_values_match_the_terraform_defaults() -> None:
     assert llm["provider"] == "bedrock"
     assert llm["region"] == terraform_default("region")
     assert llm["model"] == terraform_default("bedrock_inference_profile_id")
+
+
+def test_application_default_matches_the_aws_deployment() -> None:
+    profile = terraform_default("bedrock_inference_profile_id")
+
+    assert DEFAULT_MODELS[LLMProviderName.BEDROCK] == profile
+    assert aws_values()["llm"]["model"] == profile
 
 
 def test_inference_profile_routes_to_the_allowed_model() -> None:

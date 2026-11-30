@@ -71,11 +71,22 @@ The prompts are versioned text files in `src/kube_triage_agent/prompts/`, named 
 | --- | --- | --- |
 | `ollama` | `qwen3:8b` | The default, free and local. Use `qwen3:4b-instruct` on slower machines. Thinking is off unless `LLM_THINKING=true`. |
 | `anthropic` | `claude-opus-5-5` | Needs `ANTHROPIC_API_KEY` or `LLM_API_KEY` and the `anthropic` extra. |
-| `bedrock` | `anthropic.claude-opus-5-5` | Uses the standard AWS credentials and the `bedrock` extra. Set `LLM_REGION` or the AWS region. |
+| `bedrock` | `us.anthropic.claude-haiku-5-5` | Claude Haiku 5.5 through the US inference profile, the same model as the [AWS deployment](aws-deployment.md#choose-the-model). Uses the standard AWS credentials and the `bedrock` extra. Set `LLM_REGION` or the AWS region, as [Bedrock inference profiles](#bedrock-inference-profiles) explains. |
 | `openai` | none, `LLM_MODEL` is required | Any OpenAI compatible endpoint through `LLM_BASE_URL`. Needs the `openai` extra. |
 | `fake` | `fake` | Deterministic responses for tests and CI. It returns a fixed report with the category `unknown`. |
 
 `make install` installs every extra. For a smaller installation, run `uv sync --extra anthropic` with only the extras you need.
+
+### Bedrock inference profiles
+
+Current Claude models on Bedrock are called through an inference profile, whose ID is the model ID with a prefix, such as `us.anthropic.claude-haiku-5-5` for `anthropic.claude-haiku-5-5`. The prefix must match the region in `LLM_REGION`. A `us.` profile works only from a US region such as `us-east-1`, and an `eu.` profile only from an EU region such as `eu-west-1`. A `global.` profile works from any region that it lists, and routes requests outside your geography. The Bedrock model card of each model lists its profiles and the source regions of each. With the default model, set `LLM_REGION` to a US region, or set `LLM_MODEL` to the profile for your region, for example:
+
+```sh
+export LLM_REGION=eu-west-1
+export LLM_MODEL=eu.anthropic.claude-haiku-5-5
+```
+
+A profile that does not match the region fails with a `ValidationException` from Bedrock, and the agent then writes its report from the evidence without the model.
 
 ## Thinking
 
