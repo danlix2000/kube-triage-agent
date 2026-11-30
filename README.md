@@ -9,32 +9,10 @@ kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph cluster["Kubernetes cluster"]
-        app["Failing workload"]
-        prom["Prometheus<br/>alert rules"]
-        am["Alertmanager"]
-        api["Kubernetes API"]
-        subgraph agentpod["kube-triage-agent"]
-            server["Webhook server"]
-            agent["LangGraph agent"]
-            tools["Read-only tools"]
-        end
-    end
-    llm["LLM<br/>Ollama or Amazon Bedrock"]
-    out["Slack or console"]
-
-    app -.->|"metrics"| prom
-    prom -->|"firing alert"| am
-    am -->|"webhook"| server
-    server --> agent
-    agent --> tools
-    tools -->|"get, list"| api
-    tools -->|"queries"| prom
-    agent <-->|"redacted evidence"| llm
-    agent -->|"report"| out
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img alt="Architecture: Prometheus detects a failing pod, Alertmanager routes the alert to the agent, the agent investigates with read-only tools and an LLM, and sends the report to Slack or the console" src="docs/images/architecture-light.svg">
+</picture>
 
 Once the agent is deployed, every investigation runs automatically, with no human action:
 
