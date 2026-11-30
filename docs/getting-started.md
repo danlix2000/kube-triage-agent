@@ -168,7 +168,7 @@ KUBE_TRIAGE_PROMETHEUS_URL=http://localhost:9090 \
   --pod payments-api-7fd767d755-fxhq5 --alert-name ContainerCrashLooping
 ```
 
-Add `--json` to print the report as JSON and `--verbose` to log the progress of the agent. On a slow CPU, a local model can take several minutes per request. If the report says that the investigation stopped at the time limit, raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS`. To use a hosted model instead, set `LLM_PROVIDER` as described in [agent.md](agent.md).
+Add `--json` to print the report as JSON and `--verbose` to log the progress of the agent. On a slow CPU, a local model can take several minutes per request. If the report says that the investigation stopped at the time limit, raise `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` and `LLM_TIMEOUT_SECONDS`. To use a hosted model instead, set `LLM_PROVIDER` as described in [llm-providers.md](llm-providers.md).
 
 ## Run the webhook server
 

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page covers problems with the local kind cluster and with the agent in the cluster.
+This page covers problems with the local kind cluster, with the agent in the cluster, and with Amazon Bedrock.
 
 ## kubectl reports a TLS handshake timeout
 
@@ -78,3 +78,40 @@ Follow the agent with `make logs`. Every alert that reaches the agent produces t
 | `ErrImageNeverPull` | The image is not in the cluster. Run `make image load`, then `make deploy`. |
 | `CrashLoopBackOff` with `Invalid LLM configuration` or `Invalid server configuration` in the logs | A value is invalid. The message names the variable. |
 | Not ready | The readiness probe `/readyz` fails until the investigation workers run. Check the logs for errors during startup. |
+
+## Bedrock reports `AccessDeniedException: <model> is not available for this account`
+
+The account may not use the model yet. Work through these checks in this order, with an administrator identity. [llm-providers.md](llm-providers.md#accessdeniedexception-model-is-not-available-for-this-account) explains each check in detail. The commands take the model ID without the profile prefix:
+
+```sh
+REGION=us-east-1
+MODEL_ID=anthropic.claude-haiku-4-5-20251001-v1:0
+```
+
+1. **Anthropic use case form.** Claude Haiku 4.5 and the other Anthropic models earlier than Claude Opus 4.7 need it once per account. Submit it with **Submit use case details** on the [Anthropic provider page](https://console.aws.amazon.com/bedrock/home#/providers/anthropic) of the Bedrock console.
+2. **Availability of the model.** Run the command below, with AWS CLI 2.27.42 or later. `agreementAvailability.status` is the model access agreement of the account: `AVAILABLE`, `PENDING` while it is set up, `NOT_AVAILABLE` when there is none, or `ERROR` with the reason in `errorMessage`. `authorizationStatus` shows whether the account is authorized for the model, `entitlementAvailability` whether it holds the AWS Marketplace entitlement, and `regionAvailability` whether Bedrock offers the model in the region.
+
+   ```sh
+   aws bedrock get-foundation-model-availability --region "$REGION" --model-id "$MODEL_ID"
+   ```
+
+3. **Agreement.** When the agreement status is `NOT_AVAILABLE`, review the offer with `aws bedrock list-foundation-model-agreement-offers --region "$REGION" --model-id "$MODEL_ID"`, then create the agreement, which accepts its terms:
+
+   ```sh
+   OFFER_TOKEN=$(aws bedrock list-foundation-model-agreement-offers --region "$REGION" \
+     --model-id "$MODEL_ID" --query 'offers[0].offerToken' --output text)
+   aws bedrock create-foundation-model-agreement --region "$REGION" \
+     --model-id "$MODEL_ID" --offer-token "$OFFER_TOKEN"
+   ```
+
+4. **Pending agreement.** After the use case form or the new agreement, the status can stay `PENDING` for up to 15 minutes, and every call fails until it is `AVAILABLE`. AWS sends an email when the agreement is set up.
+5. **AWS Marketplace permissions and the Free plan.** The first call of the model, and the creation of its agreement, need the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions and a valid payment method. Accounts on the AWS Free plan cannot use AWS Marketplace offers that can incur charges, which can include the Anthropic models. Upgrade such an account to the paid plan.
+6. **Tokens-per-minute quota of zero.** When every field is available and calls still fail, the quota of the model in the region can be zero, which is common for the newest models on new accounts. List the quotas, request an increase with the `QuotaCode` from the list, and switch to a model whose quota is above zero until AWS raises it:
+
+   ```sh
+   aws service-quotas list-service-quotas --region "$REGION" --service-code bedrock \
+     --query "Quotas[?contains(QuotaName, 'tokens per minute') && contains(QuotaName, 'Claude Haiku 4.5')].[QuotaName, QuotaCode, Value]" \
+     --output table
+   aws service-quotas request-service-quota-increase --region "$REGION" --service-code bedrock \
+     --quota-code L-58BE175A --desired-value 200000
+   ```

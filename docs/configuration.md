@@ -39,10 +39,10 @@ These variables configure `kube-triage serve`, described in [server.md](server.m
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `ollama` | `ollama`, `bedrock`, `anthropic`, `openai`, or `fake`. See [agent.md](agent.md) for each provider. |
-| `LLM_MODEL` | provider default | `qwen3:8b` for ollama, `claude-opus-5-5` for anthropic, and the inference profile `us.anthropic.claude-haiku-5-5` for bedrock. Required for openai. Use `qwen3:4b-instruct` with ollama on slower machines. |
+| `LLM_PROVIDER` | `ollama` | `ollama`, `bedrock`, `anthropic`, `openai`, or `fake`. See [llm-providers.md](llm-providers.md) for each provider. |
+| `LLM_MODEL` | provider default | `qwen3:8b` for ollama, `claude-opus-5-5` for anthropic, and the inference profile `us.anthropic.claude-haiku-4-5-20251001-v1:0` for bedrock. Required for openai. Use `qwen3:4b-instruct` with ollama on slower machines. |
 | `LLM_BASE_URL` | provider default | Base URL of the model API. Ollama defaults to `http://localhost:11434`. Set it to the endpoint of any OpenAI compatible server. |
-| `LLM_REGION` | AWS configuration | AWS region for bedrock. The prefix of the inference profile in `LLM_MODEL` must match it, such as `us.` for `us-east-1`, as [agent.md](agent.md#bedrock-inference-profiles) explains. |
+| `LLM_REGION` | AWS configuration | AWS region for bedrock. The prefix of the inference profile in `LLM_MODEL` must match it, such as `us.` for `us-east-1`, as [llm-providers.md](llm-providers.md#bedrock-inference-profiles) explains. |
 | `LLM_TEMPERATURE` | model default | Sampling temperature from 0 to 2. Current Claude models reject sampling parameters, so leave it unset for anthropic and bedrock. |
 | `LLM_THINKING` | `false` | Thinking mode of the model, for ollama. It is off by default to keep CPU-only machines fast. Hybrid models such as `qwen3:8b` then answer without reasoning. Thinking-only models such as `qwen3:4b` reason in any case, which makes them slower. |
 | `LLM_TIMEOUT_SECONDS` | `300` | Timeout of each model request. |

@@ -191,7 +191,7 @@ def test_aws_values_use_bedrock_without_keys_or_load_balancers() -> None:
     env = environment(manifests)
     assert env["LLM_PROVIDER"] == "bedrock"
     assert env["LLM_REGION"] == "us-east-1"
-    assert env["LLM_MODEL"] == "us.anthropic.claude-haiku-5-5"
+    assert env["LLM_MODEL"] == "us.anthropic.claude-haiku-4-5-20251001-v1:0"
     assert env["KUBE_TRIAGE_PROMETHEUS_URL"] == (
         "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"
     )

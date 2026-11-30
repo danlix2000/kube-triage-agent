@@ -12,8 +12,11 @@ budget_limit_usd = 50
 # region             = "us-east-1"
 # kubernetes_version = "1.37"
 
-# The model of the agent, Claude Haiku 5.5 by default. For higher quality, set both lines
-# to Claude Sonnet 5.5 or Claude Opus 5.5, as docs/aws-deployment.md describes.
+# The model of the agent, Claude Haiku 4.5 by default. To use a newer model, set both
+# lines to Claude Haiku 5.5, Claude Sonnet 5.5, or Claude Opus 5.5, as
+# docs/aws-deployment.md describes. Check its tokens-per-minute quota first.
+# bedrock_model_id             = "anthropic.claude-haiku-5-5"
+# bedrock_inference_profile_id = "us.anthropic.claude-haiku-5-5"
 # bedrock_model_id             = "anthropic.claude-sonnet-5-5"
 # bedrock_inference_profile_id = "us.anthropic.claude-sonnet-5-5"
 # bedrock_model_id             = "anthropic.claude-opus-5-5"

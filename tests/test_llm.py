@@ -126,7 +126,7 @@ def test_bedrock_provider_uses_the_region_and_the_haiku_inference_profile() -> N
 
     model: Any = llm.model
     assert type(model).__name__ == "ChatBedrockConverse"
-    assert model.model_id == "us.anthropic.claude-haiku-5-5"
+    assert model.model_id == "us.anthropic.claude-haiku-4-5-20251001-v1:0"
     assert model.region_name == "us-east-1"
     assert model.temperature is None
 
