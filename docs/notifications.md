@@ -15,14 +15,34 @@ Create the Slack app and the webhook once, then follow the section of your path:
 
 This applies to every path. An incoming webhook is a URL that posts messages to one channel. You need permission to install apps in the Slack workspace. In some workspaces, an administrator has to approve the app first.
 
-1. Open <https://api.slack.com/apps> and sign in to your workspace.
-2. Choose **Create New App**, then **From scratch**.
-3. Enter an app name, such as `kube-triage-agent`, pick your workspace, and choose **Create App**.
-4. In the menu on the left, under **Features**, open **Incoming Webhooks** and turn on **Activate Incoming Webhooks**.
-5. Choose **Add New Webhook** at the bottom of the page, select the channel for the reports, and choose **Allow**.
-6. Back on the **Incoming Webhooks** page, copy the new URL from the **Webhook URL** column. It has the form `https://hooks.slack.com/services/T.../B.../...`.
+Create a dedicated channel for the reports first, such as `#kube-triage-reports`, rather than posting to a channel that the whole workspace reads, such as `#general`. Reports contain pod names, log lines, and other details of your cluster, and alerts that keep firing post again. A dedicated channel lets you decide who sees them and lets everyone else mute them.
 
-Anyone with the URL can post to the channel, so treat it as a password. Do not commit it, paste it into an issue, or put it in a Helm values file.
+The app needs only one permission, the `incoming-webhook` bot scope, and incoming webhooks turned on. This manifest describes exactly that:
+
+```yaml
+display_information:
+  name: kube-triage-agent
+  description: Posts the triage reports of kube-triage-agent to a Slack channel.
+oauth_config:
+  scopes:
+    bot:
+      - incoming-webhook
+settings:
+  incoming_webhooks:
+    incoming_webhooks_enabled: true
+```
+
+Create the app from the manifest and install it:
+
+1. Open <https://api.slack.com/apps> and sign in to your workspace.
+2. Choose **Create New App**, then **Paste a manifest**. Slack changes the layout of this dialog from time to time. If the labels differ, choose any option that creates an app from a manifest, such as **From a manifest**. The manifest works with each of them.
+3. Pick your workspace, paste the manifest, choosing YAML if the dialog asks for a format, review the summary, and choose **Create**.
+4. Install the app to the workspace, with **Install App** in the menu on the left or the install button on the page of the app. Because of the `incoming-webhook` scope, Slack asks where the app should post. Select the dedicated channel and choose **Allow**.
+5. Installing creates the first webhook for that channel automatically. Open **Incoming Webhooks** under **Features** in the menu on the left, and copy the URL from the **Webhook URL** column. It has the form `https://hooks.slack.com/services/T.../B.../...`.
+
+You need **Add New Webhook** on the **Incoming Webhooks** page only to post to an additional channel, because each webhook posts to exactly one channel. It runs the same channel picker and adds a second URL.
+
+Anyone with the URL can post to the channel, so treat it as a password. Do not commit it, paste it into an issue, or put it in a Helm values file. Do not share screenshots of the **Incoming Webhooks** page either, because it shows every webhook URL in full. If a URL leaks, remove that webhook on the **Incoming Webhooks** page, create a new one, and replace it in the agent as [Change or remove the webhook](#change-or-remove-the-webhook) shows.
 
 Load the URL into your shell without writing it to the shell history. The first command waits for input without showing it. Paste the URL and press Enter:
 
