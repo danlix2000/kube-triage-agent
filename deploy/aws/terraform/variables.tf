@@ -103,19 +103,19 @@ variable "node_count" {
 }
 
 variable "bedrock_model_id" {
-  description = "ID of the Bedrock foundation model that the agent may invoke through the inference profile."
+  description = "ID of the Bedrock foundation model that the agent may invoke through the inference profile. The default is Claude Haiku 5.5. docs/aws-deployment.md lists Claude Sonnet 5.5 and Claude Opus 5.5 for higher quality."
   type        = string
-  default     = "anthropic.claude-opus-5-5"
+  default     = "anthropic.claude-haiku-5-5"
 }
 
 variable "bedrock_inference_profile_id" {
   description = "ID of the Bedrock inference profile that the agent calls. The profile must route to bedrock_model_id and exist in the region."
   type        = string
-  default     = "us.anthropic.claude-opus-5-5"
+  default     = "us.anthropic.claude-haiku-5-5"
 
   validation {
     condition     = endswith(var.bedrock_inference_profile_id, ".${var.bedrock_model_id}")
-    error_message = "bedrock_inference_profile_id must be the profile of bedrock_model_id, for example us.anthropic.claude-opus-5-5."
+    error_message = "bedrock_inference_profile_id must be the profile of bedrock_model_id, for example us.anthropic.claude-haiku-5-5."
   }
 }
 

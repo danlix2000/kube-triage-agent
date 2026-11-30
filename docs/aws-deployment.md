@@ -96,20 +96,20 @@ Each tool shows `found`, followed by your account ID and identity ARN, and the l
 
 ### Bedrock model access
 
-The agent calls `us.anthropic.claude-opus-5-5`, the US inference profile of Claude Opus 5.5. It routes each request to `us-east-1`, `us-east-2`, or `us-west-2`. Bedrock enables Anthropic models in every account, and Claude Opus 4.7 and later need no use case form. Earlier Claude models need the Anthropic use case form once per account, which you submit by selecting the model in the model catalog of the Bedrock console.
+By default, the agent calls `us.anthropic.claude-haiku-5-5`, the US inference profile of Claude Haiku 5.5, as [Choose the model](#choose-the-model) explains. The profile routes each request to `us-east-1`, `us-east-2`, or `us-west-2`. Bedrock enables Anthropic models in every account, and Claude Opus 4.7 and every later Anthropic model, including Claude Haiku 5.5, Claude Sonnet 5.5, and Claude Opus 5.5, need no use case form. Earlier Claude models need the Anthropic use case form once per account, which you submit by selecting the model in the model catalog of the Bedrock console.
 
-The first call of a model in an account subscribes the account to it through AWS Marketplace, and that call needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions. The role of the agent has none of them on purpose, so make that first call once yourself:
+The first call of a model in an account subscribes the account to that model through AWS Marketplace, and that call needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions. The role of the agent has none of them on purpose, so make that first call once yourself, for the model that the agent uses:
 
 ```sh
 aws bedrock-runtime converse \
   --region us-east-1 \
-  --model-id us.anthropic.claude-opus-5-5 \
+  --model-id us.anthropic.claude-haiku-5-5 \
   --messages '[{"role": "user", "content": [{"text": "Reply with the word OK."}]}]' \
-  --query 'output.message.content[0].text' \
+  --query 'output.message.content[?text].text' \
   --output text
 ```
 
-It prints `OK`. An `AccessDeniedException` that mentions AWS Marketplace means that your identity lacks the Marketplace permissions, so ask an administrator to run the command. See [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) for details.
+It prints `OK`. The query keeps only the text blocks of the reply, because the model can add a reasoning block before its answer. Each model is a separate subscription, so run the command again with the inference profile of every other model that you configure. An `AccessDeniedException` that mentions AWS Marketplace means that your identity lacks the Marketplace permissions, so ask an administrator to run the command. See [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) for details.
 
 ## Configure
 
@@ -136,22 +136,41 @@ If it prints `198.51.100.7`, set `allowed_cidrs = ["198.51.100.7/32"]`. When you
 | `kubernetes_version` | `1.37` | A version in EKS standard support |
 | `node_instance_types` | `t3.medium`, `t3a.medium`, `c5.large`, `c5a.large`, `c6i.large`, `c6a.large` | Spot instance types, all x86_64 with 2 vCPUs and 4 GiB |
 | `node_count` | `2` | Number of nodes |
-| `bedrock_model_id` | `anthropic.claude-opus-5-5` | Model that the agent may invoke |
-| `bedrock_inference_profile_id` | `us.anthropic.claude-opus-5-5` | Inference profile that the agent calls. It must end with `bedrock_model_id`. |
+| `bedrock_model_id` | `anthropic.claude-haiku-5-5` | Model that the agent may invoke |
+| `bedrock_inference_profile_id` | `us.anthropic.claude-haiku-5-5` | Inference profile that the agent calls. It must end with `bedrock_model_id`. |
 | `budget_email` | empty | Email address of the budget alert. Empty creates no budget. |
 | `budget_limit_usd` | `50` | Monthly spend of the account above which the alert is sent |
 | `ecr_repository_name` | `kube-triage-agent` | Name of the ECR repository |
 | `vpc_cidr` | `10.40.0.0/16` | CIDR block of the VPC |
 | `environment`, `tags` | `demo`, none | Tags on every resource |
 
-To use another model or region, set `bedrock_model_id` and `bedrock_inference_profile_id` to a model and an inference profile that its Bedrock model card lists for the region, and check that the profile exists:
+### Choose the model
+
+The agent needs a model that calls tools and returns its report as a JSON object. These Claude models support client-side tool calling, structured output, and the Converse API on Bedrock, according to their model cards, and none of them can be called with the bare model ID in `us-east-1`, so the agent always calls an inference profile:
+
+| Model | `bedrock_model_id` | `bedrock_inference_profile_id` | Input and output price per million tokens | Use |
+| --- | --- | --- | --- | --- |
+| [Claude Haiku 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html), the default | `anthropic.claude-haiku-5-5` | `us.anthropic.claude-haiku-5-5` | about USD 0.11 and 0.55 | The lowest cost and latency. Enough for the scenarios and for incidents with clear evidence. |
+| [Claude Sonnet 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html) | `anthropic.claude-sonnet-5-5` | `us.anthropic.claude-sonnet-5-5` | about USD 2.20 and 11 | Stronger reasoning. It always thinks before it answers, which adds output tokens. It accepts only the `auto` and `none` tool choices, and the agent uses `auto`. |
+| [Claude Opus 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html) | `anthropic.claude-opus-5-5` | `us.anthropic.claude-opus-5-5` | about USD 4.40 and 22 | The highest quality, for incidents with ambiguous or conflicting evidence |
+
+The prices are the list prices that third-party sources report, plus about 10 percent for the US inference profile, so confirm them on the [Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). Claude Haiku 5.5 charges a higher rate for prompts above 100,000 tokens, which the agent never reaches, because it limits the conversation to 40,000 characters.
+
+To use Claude Opus 5.5 instead, add both lines to `terraform.tfvars`:
+
+```hcl
+bedrock_model_id             = "anthropic.claude-opus-5-5"
+bedrock_inference_profile_id = "us.anthropic.claude-opus-5-5"
+```
+
+Then make the first call of [Bedrock model access](#bedrock-model-access) with `--model-id us.anthropic.claude-opus-5-5`, and run `make aws-up`. Terraform changes the IAM policy of the agent in place, and Helm restarts the agent with the new model. `make aws-up` always passes the region and the profile from Terraform to the agent, so the IAM policy and the agent name the same model.
+
+For another model or region, use a model and an inference profile that the Bedrock model card lists for the region, and check that the profile exists:
 
 ```sh
 aws bedrock list-inference-profiles --region us-east-1 \
   --query 'inferenceProfileSummaries[].inferenceProfileId' --output text
 ```
-
-`make aws-up` passes the region and the profile from Terraform to the agent, so the IAM policy and the agent always name the same model.
 
 ## Deploy
 
@@ -235,7 +254,7 @@ The estimate is for `us-east-1` with the defaults. Prices change, and Spot price
 
 That is about USD 5 per day or USD 150 per month if the cluster keeps running. The first deployment also pulls 1 to 2 GB of images through the NAT gateway, which costs less than USD 0.10.
 
-Bedrock charges per token. Through the US inference profile, Claude Opus 5.5 costs about USD 4.40 per million input tokens and USD 22 per million output tokens, which includes a premium of about 10 percent over the global profile. With the default limits of 5 iterations and 40,000 characters of conversation, an investigation reads at most about 85,000 input tokens and usually far fewer. One investigation costs about USD 0.10 to 0.40. Running all five scenarios once in a two hour session costs about USD 0.40 for the infrastructure and about USD 1 to 2 for Bedrock.
+Bedrock charges per token, at the prices in [Choose the model](#choose-the-model). With the default limits of 5 iterations and 40,000 characters of conversation, an investigation reads at most about 85,000 input tokens and usually far fewer. The output depends on how much the model thinks. One investigation costs about USD 0.01 with Claude Haiku 5.5, about USD 0.05 to 0.40 with Claude Sonnet 5.5, and about USD 0.10 to 0.60 with Claude Opus 5.5. Running all five scenarios once in a two hour session with the default model costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
 
 ## Teardown
 

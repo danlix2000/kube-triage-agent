@@ -43,7 +43,7 @@ variables {
   allowed_cidrs = ["203.0.113.10/32"]
 }
 
-run "agent_may_only_invoke_the_configured_model" {
+run "agent_may_only_invoke_the_default_model" {
   command = plan
 
   assert {
@@ -55,18 +55,67 @@ run "agent_may_only_invoke_the_configured_model" {
   }
 
   assert {
-    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[0].Resource == ["arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5"]
-    error_message = "The first statement must name only the inference profile."
+    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[0].Resource == ["arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-haiku-5-5"]
+    error_message = "The first statement must name only the inference profile of Claude Haiku 5.5."
   }
 
   assert {
-    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[1].Resource == ["arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-5-5"]
-    error_message = "The second statement must name only the foundation model."
+    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[1].Resource == ["arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5"]
+    error_message = "The second statement must name only the Claude Haiku 5.5 foundation model."
   }
 
   assert {
-    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[1].Condition.StringEquals["bedrock:InferenceProfileArn"] == "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5"
+    condition     = jsondecode(aws_iam_policy.agent_bedrock.policy).Statement[1].Condition.StringEquals["bedrock:InferenceProfileArn"] == "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-haiku-5-5"
     error_message = "The model must be reachable only through the inference profile."
+  }
+
+  assert {
+    condition     = output.bedrock_model == "us.anthropic.claude-haiku-5-5"
+    error_message = "make aws-up must pass the inference profile of Claude Haiku 5.5 to the agent."
+  }
+}
+
+run "sonnet_can_replace_the_default_model" {
+  command = plan
+
+  variables {
+    bedrock_model_id             = "anthropic.claude-sonnet-5-5"
+    bedrock_inference_profile_id = "us.anthropic.claude-sonnet-5-5"
+  }
+
+  assert {
+    condition = [for statement in jsondecode(aws_iam_policy.agent_bedrock.policy).Statement : statement.Resource] == [
+      ["arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5"],
+      ["arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5"],
+    ]
+    error_message = "The policy must name only Claude Sonnet 5.5 and its inference profile."
+  }
+
+  assert {
+    condition     = output.bedrock_model == "us.anthropic.claude-sonnet-5-5"
+    error_message = "make aws-up must pass the Sonnet inference profile to the agent."
+  }
+}
+
+run "opus_can_replace_the_default_model" {
+  command = plan
+
+  variables {
+    bedrock_model_id             = "anthropic.claude-opus-5-5"
+    bedrock_inference_profile_id = "us.anthropic.claude-opus-5-5"
+  }
+
+  assert {
+    condition = [for statement in jsondecode(aws_iam_policy.agent_bedrock.policy).Statement : statement.Resource] == [
+      ["arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5"],
+      ["arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-5-5"],
+    ]
+    error_message = "The policy must name only Claude Opus 5.5 and its inference profile."
+  }
+
+  assert {
+    condition     = output.bedrock_model == "us.anthropic.claude-opus-5-5"
+    error_message = "make aws-up must pass the Opus inference profile to the agent."
   }
 }
 
@@ -159,7 +208,8 @@ run "inference_profile_must_match_the_model" {
   command = plan
 
   variables {
-    bedrock_inference_profile_id = "us.anthropic.claude-sonnet-5-5"
+    bedrock_model_id             = "anthropic.claude-haiku-5-5"
+    bedrock_inference_profile_id = "us.anthropic.claude-opus-5-5"
   }
 
   expect_failures = [var.bedrock_inference_profile_id]

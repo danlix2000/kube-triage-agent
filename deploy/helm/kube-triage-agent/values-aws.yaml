@@ -6,12 +6,12 @@
 config:
   prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
 
-# The agent calls Bedrock through an inference profile, with the AWS credentials that EKS
-# Pod Identity gives its service account. No API key is involved.
+# The agent calls Claude Haiku 5.5 on Bedrock through the US inference profile, with the
+# AWS credentials that EKS Pod Identity gives its service account. No API key is involved.
 llm:
   provider: bedrock
   region: us-east-1
-  model: us.anthropic.claude-opus-5-5
+  model: us.anthropic.claude-haiku-5-5
 
 # The webhook and the metrics stay inside the cluster. Use kubectl port-forward to reach
 # them, so that no load balancer is created.
