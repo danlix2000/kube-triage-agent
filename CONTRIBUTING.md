@@ -21,6 +21,8 @@ make hooks
 
 `make install` creates a virtual environment in `.venv` and installs the project and its development dependencies from `uv.lock`. `make hooks` installs the pre-commit hooks, which run ruff, mypy, and the style check on every commit.
 
+To run the agent against a local Kubernetes cluster with Prometheus and Alertmanager, follow [docs/getting-started.md](docs/getting-started.md).
+
 Run `make` to list every available target. Run the CLI with:
 
 ```sh

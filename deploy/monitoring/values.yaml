@@ -1,0 +1,115 @@
+# Helm values for kube-prometheus-stack on a local kind cluster.
+# Resource requests are sized for a laptop. Components that the triage demo does not
+# use are disabled.
+
+# Control plane components on kind listen on localhost only and cannot be scraped.
+# Disabling them also removes their alerting rules and dashboards.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# kind nodes are containers, so node exporter would report the host machine instead of
+# the nodes. The triage alerts only need kube-state-metrics and the kubelet.
+nodeExporter:
+  enabled: false
+
+defaultRules:
+  rules:
+    nodeExporterAlerting: false
+    nodeExporterRecording: false
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+prometheus:
+  prometheusSpec:
+    retention: 24h
+    # Select every PrometheusRule, ServiceMonitor, and PodMonitor in the cluster, not only
+    # the ones labeled with this Helm release.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 384Mi
+      limits:
+        memory: 1Gi
+
+alertmanager:
+  alertmanagerSpec:
+    retention: 24h
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: "null"
+      group_by: ["namespace"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        # Alerts labeled triage=enabled go to the agent. Short timers keep the demo
+        # responsive, and the repeat interval limits repeated investigations of an alert
+        # that keeps firing.
+        - receiver: triage-agent
+          matchers:
+            - triage = "enabled"
+          group_by: ["alertname", "namespace", "pod"]
+          group_wait: 10s
+          group_interval: 1m
+          repeat_interval: 1h
+    receivers:
+      - name: "null"
+      - name: triage-agent
+        webhook_configs:
+          - url: http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager
+            send_resolved: true
+    # The default inhibition rules are replaced so that every triage alert reaches the agent.
+    inhibit_rules: []
+
+grafana:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+  sidecar:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 64Mi
+      limits:
+        memory: 128Mi

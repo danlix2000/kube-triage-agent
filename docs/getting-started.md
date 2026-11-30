@@ -1,0 +1,116 @@
+# Getting started
+
+This guide creates a local Kubernetes cluster with kind, installs the Prometheus monitoring stack with the demo alert rules, and opens the Prometheus, Alertmanager, and Grafana user interfaces.
+
+## Prerequisites
+
+| Tool | Purpose | Installation |
+| --- | --- | --- |
+| Docker | Runs the kind nodes as containers | [Get Docker](https://docs.docker.com/get-started/get-docker/) |
+| kind v0.33.0 or later | Creates the local cluster | [kind quick start](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) |
+| kubectl | Talks to the cluster | [Install kubectl](https://kubernetes.io/docs/tasks/tools/) |
+| Helm 3.8 or later | Installs the monitoring stack from an OCI registry | [Install Helm](https://helm.sh/docs/intro/install/) |
+| uv | Manages the Python environment | [Install uv](https://docs.astral.sh/uv/getting-started/installation/) |
+| GNU Make | Runs the commands in this guide | Included with the Xcode Command Line Tools on macOS and available from the package manager on Linux |
+
+Give Docker at least 2 CPUs and 6 GB of memory. The cluster with the monitoring stack uses about 3.5 GB. On macOS, set these limits in the Docker Desktop resource settings.
+
+Check that every tool is installed and that the Docker daemon is running:
+
+```sh
+make prereqs
+```
+
+The command prints an installation link for every missing tool.
+
+## Create the cluster
+
+```sh
+make cluster
+```
+
+This creates a kind cluster named `kube-triage` with one control plane node and one worker node, as defined in `deploy/kind/cluster.yaml`. kind adds the `kind-kube-triage` context to your kubeconfig and makes it the current context. If the cluster already exists, the command leaves it unchanged and only waits for the nodes to be ready.
+
+All commands in this guide pass the `kind-kube-triage` context explicitly, so they never act on another cluster.
+
+## Install the monitoring stack
+
+```sh
+make monitoring
+```
+
+This installs the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) Helm chart into the `monitoring` namespace with the values in `deploy/monitoring/values.yaml`, applies the demo alert rules from `deploy/monitoring/alert-rules.yaml`, and waits until Prometheus and Alertmanager are available. Run it again after changing either file to apply the changes.
+
+The values keep resource requests small and disable the components that the demo does not need:
+
+- Scraping of etcd, the controller manager, the scheduler, and kube-proxy, which listen only on localhost inside kind nodes
+- Node exporter, because kind nodes are containers and node exporter would report the host machine
+
+Check that every pod in the namespace is ready:
+
+```sh
+kubectl --context kind-kube-triage --namespace monitoring get pods
+```
+
+## Open the user interfaces
+
+Each command forwards a local port to a service in the cluster and keeps running until you press Ctrl+C. Run each one in its own terminal.
+
+| Command | URL | Notes |
+| --- | --- | --- |
+| `make prometheus` | <http://localhost:9090> | The Alerts page lists the demo rules in the `kube-triage-demo` group |
+| `make alertmanager` | <http://localhost:9093> | Shows active alerts and their receivers |
+| `make grafana` | <http://localhost:3000> | Prints the Grafana user name and password before forwarding |
+
+If a local port is already in use, run the port-forward with a different local port, for example:
+
+```sh
+kubectl --context kind-kube-triage --namespace monitoring port-forward service/kube-prometheus-stack-grafana 3001:80
+```
+
+## Demo alert rules
+
+`deploy/monitoring/alert-rules.yaml` defines a PrometheusRule with alerts that fire after their condition holds for 1 minute:
+
+| Alert | Fires when | Severity |
+| --- | --- | --- |
+| `ContainerCrashLooping` | A container has been in `CrashLoopBackOff` within the last 5 minutes | `critical` |
+| `ContainerOOMKilled` | A container was terminated with `OOMKilled` and restarted within the last 10 minutes | `warning` |
+| `ContainerImagePullFailing` | A container is waiting with `ErrImagePull` or `ImagePullBackOff` | `warning` |
+| `PodNotReady` | A container in a pending or running pod is not ready for any other reason | `warning` |
+
+Every alert carries the labels `namespace`, `pod`, `container`, `severity`, and `triage: enabled`, and the annotations `summary` and `description`. Pods in the `kube-system` and `monitoring` namespaces are excluded.
+
+## Alert routing
+
+Alertmanager sends every alert labeled `triage: enabled` to the `triage-agent` receiver, a webhook at:
+
+```text
+http://kube-triage-agent.kube-triage.svc.cluster.local:8080/webhook/alertmanager
+```
+
+Alerts are grouped by `alertname`, `namespace`, and `pod`. A new group is sent after 10 seconds (`group_wait`), changes to a group after 1 minute (`group_interval`), and a group that keeps firing is sent again every hour (`repeat_interval`). Alertmanager also notifies the receiver when an alert resolves.
+
+All other alerts go to the `null` receiver and are not delivered anywhere.
+
+If nothing is listening at the webhook address, Alertmanager logs the failed deliveries and retries them.
+
+## Delete the cluster
+
+```sh
+make clean
+```
+
+This deletes the kind cluster and everything running in it.
+
+## Troubleshooting
+
+### kubectl reports a TLS handshake timeout
+
+If `make cluster` creates the nodes but kubectl then fails with `net/http: TLS handshake timeout`, something on the host is blocking traffic to the Docker network that kind uses. VPN clients with a firewall or kill switch commonly cause this. Find the subnet of the network:
+
+```sh
+docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+```
+
+Allow the IPv4 subnet in the VPN client, or disconnect the VPN, and run `make cluster` again.

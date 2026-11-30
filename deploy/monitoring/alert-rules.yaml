@@ -1,0 +1,85 @@
+# Fast alerts for demonstrating kube-triage-agent. Every alert carries the namespace, pod,
+# and container labels, and the triage=enabled label that routes it to the agent.
+# Workloads in the kube-system and monitoring namespaces are excluded.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kube-triage-demo
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: kube-triage-agent
+    app.kubernetes.io/component: alert-rules
+spec:
+  groups:
+    - name: kube-triage-demo
+      rules:
+        # A container that crashes waits between restarts, so the waiting reason is
+        # checked over a window instead of at a single instant.
+        - alert: ContainerCrashLooping
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(
+                kube_pod_container_status_waiting_reason{namespace!~"kube-system|monitoring", reason="CrashLoopBackOff"}[5m]
+              )
+            ) >= 1
+          for: 1m
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping.
+            description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has been waiting in CrashLoopBackOff within the last 5 minutes.
+
+        # The last termination reason stays set after a restart, so the alert also
+        # requires a recent restart.
+        - alert: ContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_last_terminated_reason{namespace!~"kube-system|monitoring", reason="OOMKilled"} == 1
+              and on (namespace, pod, container)
+              increase(kube_pod_container_status_restarts_total[10m]) > 0
+            )
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled.
+            description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} was terminated for exceeding its memory limit and restarted within the last 10 minutes.
+
+        # The waiting reason alternates between ErrImagePull and ImagePullBackOff, so the
+        # reason label is aggregated away to keep a single alert per container.
+        - alert: ContainerImagePullFailing
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_waiting_reason{namespace!~"kube-system|monitoring", reason=~"ErrImagePull|ImagePullBackOff"}
+            ) == 1
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} cannot pull its image.
+            description: The kubelet has failed to pull the image for container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} for more than 1 minute.
+
+        # Covers containers in pending or running pods that are not ready for any other
+        # reason. Containers that restarted or waited on a crash loop or an image pull in
+        # the last 5 minutes are left to the alerts above.
+        - alert: PodNotReady
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_ready{namespace!~"kube-system|monitoring"} == 0
+              and on (namespace, pod)
+              kube_pod_status_phase{phase=~"Pending|Running"} == 1
+              unless on (namespace, pod, container)
+              max_over_time(kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImagePull|ImagePullBackOff"}[5m]) == 1
+              unless on (namespace, pod, container)
+              increase(kube_pod_container_status_restarts_total[5m]) > 0
+            )
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} is not ready.
+            description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has not been ready for more than 1 minute.

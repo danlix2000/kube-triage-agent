@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install hooks lint format test check-style
+.PHONY: help install hooks lint format test check-style \
+	prereqs cluster monitoring prometheus alertmanager grafana clean
 
 help: ## List every target with a short description
 	@sh scripts/make_help.sh Makefile
@@ -25,3 +26,24 @@ test: ## Run the test suite with pytest
 
 check-style: ## Check text files for forbidden dashes and semicolons
 	uv run --locked python scripts/check_style.py
+
+prereqs: ## Check that docker, kind, kubectl, helm, and uv are installed
+	@sh scripts/prereqs.sh
+
+cluster: ## Create the kind cluster if it does not already exist
+	@sh scripts/cluster.sh
+
+monitoring: ## Install kube-prometheus-stack and the demo alert rules
+	@sh scripts/monitoring.sh
+
+prometheus: ## Port-forward Prometheus to http://localhost:9090
+	@sh scripts/port_forward.sh prometheus
+
+alertmanager: ## Port-forward Alertmanager to http://localhost:9093
+	@sh scripts/port_forward.sh alertmanager
+
+grafana: ## Port-forward Grafana to http://localhost:3000 and print the login
+	@sh scripts/port_forward.sh grafana
+
+clean: ## Delete the kind cluster
+	@sh scripts/clean.sh
