@@ -269,7 +269,7 @@ uv run kube-triage investigate --context kind-kube-triage --namespace demo --pod
   --alert-name ContainerCrashLooping
 ```
 
-The report has the same format as in the log. Its severity is `not provided`, because no alert supplied one. Add `--verbose` to log the progress of the agent, or `--json` to print the report as JSON. To include the Prometheus metrics, run `make prometheus` in another terminal and add `--prometheus-url http://localhost:9090`.
+The report has the same format as in the log. Its severity is `not provided`, because no alert supplied one. Add `--verbose` to log the progress of the agent, or `--json` to print the report as JSON. For a scenario that breaks an object other than a pod, such as `job-failure`, name the object with `--label` instead of `--pod`, as [scenarios/README.md](../scenarios/README.md#investigate-a-scenario-from-your-terminal) shows. To include the Prometheus metrics, run `make prometheus` in another terminal and add `--prometheus-url http://localhost:9090`.
 
 ## How the agent reaches Ollama
 

@@ -396,6 +396,12 @@ class ServiceEndpoints(CompactModel):
     ready_endpoints: int = 0
     not_ready_endpoints: int = 0
     terminating_endpoints: int = 0
+    # The pods that the selector matches, which is 0 for a selector that matches no pod.
+    # Left out when Services are listed, and for a Service without a selector.
+    selected_pods: int | ToolError | None = None
+    # When the selector matches no pod: the values that the pods of the namespace have for
+    # each key of the selector, which reveal a selector that names the wrong value.
+    pod_label_values: dict[str, list[str]] | None = None
     # Left out when Services are listed, to keep the list compact.
     endpoints: list[ServiceEndpoint] | None = None
 

@@ -73,8 +73,8 @@ def build_message(report: TriageReport) -> dict[str, Any]:
         f"*Category*\n{report.root_cause_category.value}",
         f"*Confidence*\n{report.confidence.value}",
     ]
-    if incident.container:
-        fields.append(f"*Container*\n{escape(incident.container)}")
+    if incident.target_container:
+        fields.append(f"*Container*\n{escape(incident.target_container)}")
 
     blocks: list[dict[str, Any]] = [
         {

@@ -147,3 +147,70 @@ def test_list_returns_the_error_when_services_cannot_be_listed() -> None:
 
     assert isinstance(result, ToolError)
     assert result.error is ErrorKind.FORBIDDEN
+
+
+def labeled_pod(name: str, **labels: str) -> k8s.V1Pod:
+    return k8s.V1Pod(metadata=k8s.V1ObjectMeta(name=name, namespace="demo", labels=labels))
+
+
+def test_service_whose_selector_matches_no_pod_lists_the_values_that_pods_have() -> None:
+    clients, mocks = make_api()
+    mocks.core.read_namespaced_service.return_value = service(
+        "pricing-api", selector={"app.kubernetes.io/name": "pricing-api"}
+    )
+    found = k8s.V1PodList(
+        items=[
+            labeled_pod("pricing-service-1", **{"app.kubernetes.io/name": "pricing-service"}),
+            labeled_pod("pricing-service-2", **{"app.kubernetes.io/name": "pricing-service"}),
+            labeled_pod("checkout-web-1", **{"app.kubernetes.io/name": "checkout-web"}),
+        ]
+    )
+    mocks.core.list_namespaced_pod.side_effect = [k8s.V1PodList(items=[]), found]
+
+    result = get_service_endpoints(clients, "demo", "pricing-api")
+
+    assert isinstance(result, ServiceEndpoints)
+    assert result.selected_pods == 0
+    assert result.pod_label_values == {
+        "app.kubernetes.io/name": ["checkout-web", "pricing-service"]
+    }
+    selectors = [c.kwargs["label_selector"] for c in mocks.core.list_namespaced_pod.call_args_list]
+    assert selectors == ["app.kubernetes.io/name=pricing-api", "app.kubernetes.io/name"]
+
+
+def test_service_with_selected_pods_reads_no_other_pods() -> None:
+    clients, mocks = make_api()
+    mocks.core.read_namespaced_service.return_value = service("db")
+    mocks.core.list_namespaced_pod.return_value = k8s.V1PodList(
+        items=[labeled_pod("db-0", **{"app.kubernetes.io/name": "db"})]
+    )
+
+    result = get_service_endpoints(clients, "demo", "db")
+
+    assert isinstance(result, ServiceEndpoints)
+    assert result.selected_pods == 1
+    assert result.pod_label_values is None
+    mocks.core.list_namespaced_pod.assert_called_once()
+
+
+def test_service_without_a_selector_counts_no_pods() -> None:
+    clients, mocks = make_api()
+    mocks.core.read_namespaced_service.return_value = service("external", selector={})
+
+    result = get_service_endpoints(clients, "demo", "external")
+
+    assert isinstance(result, ServiceEndpoints)
+    assert result.selected_pods is None
+    mocks.core.list_namespaced_pod.assert_not_called()
+
+
+def test_pods_that_cannot_be_listed_are_reported_in_the_result() -> None:
+    clients, mocks = make_api()
+    mocks.core.read_namespaced_service.return_value = service("db")
+    mocks.core.list_namespaced_pod.side_effect = api_error(403, "pods is forbidden", "Forbidden")
+
+    result = get_service_endpoints(clients, "demo", "db")
+
+    assert isinstance(result, ServiceEndpoints)
+    assert isinstance(result.selected_pods, ToolError)
+    assert result.selected_pods.error is ErrorKind.FORBIDDEN

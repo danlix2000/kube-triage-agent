@@ -96,28 +96,52 @@ def parse_alert(payload: Mapping[str, Any]) -> Incident:
 
 # Severity of an investigation started by hand, which has no alert to take it from.
 MANUAL_SEVERITY = "not provided"
+# Labels of a manual investigation that have options of their own.
+RESERVED_LABELS = frozenset({"alertname", "severity", "namespace", "pod", "container"})
+
+
+def manual_target(
+    namespace: str | None, pod: str | None, labels: Mapping[str, str] | None = None
+) -> str:
+    """Describe what a manual investigation is about, such as pod demo/web-1."""
+    if namespace and pod:
+        return f"pod {namespace}/{pod}"
+    named = ", ".join(f"{key}={value}" for key, value in sorted((labels or {}).items()))
+    if namespace:
+        return f"{named} in namespace {namespace}" if named else f"namespace {namespace}"
+    return named
 
 
 def manual_alert(
-    namespace: str,
-    pod: str,
+    namespace: str | None,
+    pod: str | None,
     *,
     container: str | None = None,
     alert_name: str = "ManualInvestigation",
+    labels: Mapping[str, str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Build an alert for an investigation started by hand instead of by Alertmanager."""
-    labels = {
-        "alertname": alert_name,
-        "namespace": namespace,
-        "pod": pod,
-        "severity": MANUAL_SEVERITY,
-    }
-    if container:
-        labels["container"] = container
+    """Build an alert for an investigation started by hand instead of by Alertmanager.
+
+    labels adds labels that name an object other than a pod, such as job_name=backup or
+    node=worker-1, so that the investigation gathers the evidence of the matching alert.
+    """
+    extra = dict(labels or {})
+    if reserved := sorted(RESERVED_LABELS & extra.keys()):
+        raise AlertParseError(f"Set {', '.join(reserved)} with its own option, not as a label.")
+    if pod and not namespace:
+        raise AlertParseError("A pod needs a namespace.")
+    if not (namespace or extra):
+        raise AlertParseError("Name a pod, a namespace, or a label of the object to investigate.")
+    alert_labels = {**extra, "alertname": alert_name, "severity": MANUAL_SEVERITY}
+    for key, value in (("namespace", namespace), ("pod", pod), ("container", container)):
+        if value:
+            alert_labels[key] = value
     return {
         "status": "firing",
-        "labels": labels,
-        "annotations": {"summary": f"Manual investigation of pod {namespace}/{pod}."},
+        "labels": alert_labels,
+        "annotations": {
+            "summary": f"Manual investigation of {manual_target(namespace, pod, extra)}."
+        },
         "startsAt": (now or datetime.now(UTC)).isoformat(),
     }

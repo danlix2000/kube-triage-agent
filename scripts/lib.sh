@@ -8,6 +8,8 @@ MONITORING_RELEASE="kube-prometheus-stack"
 MONITORING_CHART="oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack"
 MONITORING_CHART_VERSION="94.2.1"
 DEMO_NAMESPACE="demo"
+METRICS_SERVER_CHART_REPO="https://kubernetes-sigs.github.io/metrics-server/"
+METRICS_SERVER_CHART_VERSION="3.14.0"
 
 # Run from the repository root so that relative paths resolve.
 cd "$(dirname "$0")/.."

@@ -6,7 +6,6 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from kube_triage_agent.agent.gather import alert_subject
 from kube_triage_agent.agent.models import (
     CATEGORY_DESCRIPTIONS,
     Confidence,
@@ -148,11 +147,12 @@ def _job_details(job: JobStatus) -> list[str]:
         f"Job {job.name} has {job.active} active, {job.succeeded} succeeded, and {job.failed} "
         "failed pods."
     ]
-    details += [
-        f"Job condition {c.type}: {c.reason}: {c.message}"
-        for c in job.conditions
-        if c.status == "True" and c.type in ("Failed", "FailureTarget")
+    # A failing Job has the FailureTarget condition first and the Failed condition once its
+    # pods have terminated, both with the same reason, so only one of them is reported.
+    failed = [c for c in job.conditions if c.status == "True" and c.type == "Failed"] or [
+        c for c in job.conditions if c.status == "True" and c.type == "FailureTarget"
     ]
+    details += [f"Job condition {c.type}: {c.reason}: {c.message}" for c in failed]
     if isinstance(job.failed_pods, list) and job.failed_pods:
         newest = job.failed_pods[0]
         logs = [log for log in newest.logs if isinstance(log, PodLogs)]
@@ -179,10 +179,20 @@ def _autoscaler_detail(autoscaler: AutoscalerStatus) -> str:
 
 
 def _service_detail(service: ServiceEndpoints) -> str:
-    return (
+    detail = (
         f"Service {service.name} has {service.ready_endpoints} ready and "
-        f"{service.not_ready_endpoints} not ready endpoints."
+        f"{service.not_ready_endpoints} not ready endpoints"
     )
+    if isinstance(service.selected_pods, int):
+        selector = ",".join(f"{key}={value}" for key, value in sorted(service.selector.items()))
+        detail += f", and its selector {selector} matches {service.selected_pods} pods"
+    if service.pod_label_values:
+        found = "; ".join(
+            f"{key} is {', '.join(values) or 'not set'}"
+            for key, values in sorted(service.pod_label_values.items())
+        )
+        detail += f". On the pods of the namespace, {found}"
+    return detail + "."
 
 
 def _details(result: object) -> list[str]:
@@ -263,7 +273,7 @@ def _facts(record: EvidenceRecord) -> list[KeyEvidence]:
 
 def _fallback_commands(incident: Incident) -> list[SuggestedCommand]:
     """Return kubectl commands that show the object of the alert in more detail."""
-    subject = alert_subject(incident)
+    subject = incident.subject
     if subject is not None:
         scope = f" -n {subject.namespace}" if subject.namespace else ""
         return [

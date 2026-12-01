@@ -20,6 +20,9 @@ Point the readiness probe at port 8080, or at the named port `http`.
 | --- | --- |
 | Alert | `PodNotReady` |
 | Root cause category | `probe_misconfiguration` |
+| Key facts | `readiness`, `8080` |
+
+`ServiceWithoutReadyEndpoints` also fires for the `catalog-api` Service, because its only pod is not ready. Its root cause is the same.
 
 ```sh
 make scenario NAME=readiness-failure

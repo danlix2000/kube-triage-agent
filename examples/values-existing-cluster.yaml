@@ -60,14 +60,20 @@ prometheusRule:
   enabled: true
   labels:
     release: kube-prometheus-stack
-  # Containers in kube-system are not investigated. To watch only some namespaces, use a
-  # matcher such as namespace=~"payments|orders".
+  # Objects in kube-system are not investigated. To watch only some namespaces, use a
+  # matcher such as namespace=~"payments|orders". The node rules ignore the matcher.
   namespaceMatcher: 'namespace!~"kube-system"'
   for:
     crashLooping: 5m
     oomKilled: 2m
     imagePullFailing: 10m
     podNotReady: 15m
+    claimPending: 15m
+    jobFailed: 5m
+    autoscalerMaxedOut: 15m
+    serviceWithoutEndpoints: 5m
+    nodeNotReady: 10m
+    nodePressure: 10m
 
 # The AlertmanagerConfig lives in the namespace of the Alertmanager, so that the operator
 # lets its route match alerts from every namespace, as docs/existing-cluster.md explains.

@@ -16,6 +16,7 @@ from kube_triage_agent.agent import (
     format_report_text,
     manual_alert,
 )
+from kube_triage_agent.agent.alert import manual_target
 from kube_triage_agent.config import Settings
 from kube_triage_agent.evidence import gather_pod_evidence
 from kube_triage_agent.k8s import K8sClients, KubeConfigError, load_clients
@@ -179,10 +180,37 @@ def inspect(
         typer.echo("")
 
 
+def _parse_labels(values: list[str] | None) -> dict[str, str]:
+    """Parse KEY=VALUE options into alert labels."""
+    labels: dict[str, str] = {}
+    for value in values or []:
+        key, separator, label = value.partition("=")
+        if not (separator and key.strip() and label.strip()):
+            typer.echo(
+                f"Invalid label {value!r}. Use KEY=VALUE, such as job_name=backup.", err=True
+            )
+            raise typer.Exit(code=2)
+        labels[key.strip()] = label.strip()
+    return labels
+
+
 @app.command()
 def investigate(
-    namespace: NamespaceOption,
-    pod: PodOption,
+    namespace: Annotated[
+        str | None,
+        typer.Option("--namespace", "-n", help="Namespace of the pod or of the labeled object."),
+    ] = None,
+    pod: Annotated[str | None, typer.Option("--pod", "-p", help="Name of the pod.")] = None,
+    label: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--label",
+            "-l",
+            help="An alert label as KEY=VALUE that names another object to investigate "
+            "instead of a pod, such as job_name=backup, persistentvolumeclaim=data, "
+            "service=web, or node=worker-1. Repeat it for several labels.",
+        ),
+    ] = None,
     container: Annotated[
         str | None,
         typer.Option("--container", "-c", help="Container to focus on."),
@@ -200,19 +228,25 @@ def investigate(
         bool, typer.Option("--verbose", "-v", help="Log the progress of the agent.")
     ] = False,
 ) -> None:
-    """Run the triage agent on a pod and print its report."""
+    """Run the triage agent on a pod, or on the object that labels name, and print its report."""
+    labels = _parse_labels(label)
+    try:
+        alert = manual_alert(
+            namespace, pod, container=container, alert_name=alert_name, labels=labels
+        )
+    except AlertParseError as error:
+        typer.echo(f"Invalid alert: {error}", err=True)
+        raise typer.Exit(code=2) from error
     if verbose:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     settings = _settings(context, prometheus_url)
     llm_settings, llm = _llm()
     prometheus = _prometheus(settings)
     agent = _agent(settings, llm_settings, llm, _clients(settings), prometheus)
-    typer.echo(f"Investigating pod {namespace}/{pod} with {llm.description}.", err=True)
+    target = manual_target(namespace, pod, labels)
+    typer.echo(f"Investigating {target} with {llm.description}.", err=True)
     try:
-        report = agent.run(manual_alert(namespace, pod, container=container, alert_name=alert_name))
-    except AlertParseError as error:
-        typer.echo(f"Invalid alert: {error}", err=True)
-        raise typer.Exit(code=2) from error
+        report = agent.run(alert)
     finally:
         if prometheus is not None:
             prometheus.close()

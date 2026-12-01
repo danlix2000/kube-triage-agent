@@ -1,0 +1,50 @@
+# invoice-export rejects its input batch and exits with code 2 on every attempt. After
+# three failed pods the Job reaches its backoff limit of 2 and fails.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: invoice-export
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: invoice-export
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: job-failure
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: invoice-export
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: job-failure
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: invoice-export
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "invoice-export: exporting the invoices of batch 2026-11"
+              echo "invoice-export: validated 1180 of 1183 invoices"
+              echo "error: batch 2026-11 contains 3 invoices with a negative total, refusing to export" >&2
+              exit 2
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

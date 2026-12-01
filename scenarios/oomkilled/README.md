@@ -20,6 +20,7 @@ Raise the memory limit to cover the workload, or reduce the memory the workload 
 | --- | --- |
 | Alert | `ContainerOOMKilled` |
 | Root cause category | `oom` |
+| Key facts | `24Mi` |
 
 The repeated restarts also put the container into `CrashLoopBackOff`, so `ContainerCrashLooping` fires for the same pod. Its root cause is the same.
 

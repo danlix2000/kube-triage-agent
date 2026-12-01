@@ -20,6 +20,7 @@ Add `DATABASE_URL` to the container environment.
 | --- | --- |
 | Alert | `ContainerCrashLooping` |
 | Root cause category | `missing_config` |
+| Key facts | `DATABASE_URL` |
 
 ```sh
 make scenario NAME=crashloop

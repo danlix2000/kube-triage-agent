@@ -27,8 +27,8 @@ def format_report_text(report: TriageReport) -> str:
     """Render a report as readable plain text."""
     incident = report.incident
     target = incident.target
-    if incident.container:
-        target += f" (container {incident.container})"
+    if incident.target_container:
+        target += f" (container {incident.target_container})"
     meta = report.metadata
 
     lines = [

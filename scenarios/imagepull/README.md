@@ -20,6 +20,7 @@ Change the image to a tag that exists, such as `busybox:1.38.0`.
 | --- | --- |
 | Alert | `ContainerImagePullFailing` |
 | Root cause category | `image_not_found` |
+| Key facts | `1.38.99` |
 
 ```sh
 make scenario NAME=imagepull

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from kube_triage_agent.agent import AlertParseError, manual_alert, parse_alert
-from kube_triage_agent.agent.alert import label_fingerprint
+from kube_triage_agent.agent.alert import label_fingerprint, manual_target
 from tests.builders import alert
 
 
@@ -95,3 +95,58 @@ def test_manual_alert_parses_into_an_incident() -> None:
     assert incident.severity == "not provided"
     assert (incident.namespace, incident.pod, incident.container) == ("demo", "web-1", "app")
     assert incident.starts_at == now
+
+
+def test_manual_alert_with_labels_investigates_another_object() -> None:
+    incident = parse_alert(
+        manual_alert(
+            "demo", None, alert_name="KubeJobFailed", labels={"job_name": "invoice-export"}
+        )
+    )
+
+    assert incident.labels["job_name"] == "invoice-export"
+    assert incident.pod is None
+    assert incident.target == "Job demo/invoice-export"
+    assert incident.annotations["summary"] == (
+        "Manual investigation of job_name=invoice-export in namespace demo."
+    )
+
+
+def test_manual_alert_for_a_node_needs_no_namespace() -> None:
+    incident = parse_alert(
+        manual_alert(None, None, alert_name="NodeNotReady", labels={"node": "worker-1"})
+    )
+
+    assert incident.namespace is None
+    assert incident.target == "Node worker-1"
+
+
+@pytest.mark.parametrize(
+    ("namespace", "pod", "labels", "message"),
+    [
+        ("demo", None, {"pod": "web-1"}, "Set pod with its own option"),
+        ("demo", None, {"alertname": "x", "severity": "y"}, "Set alertname, severity"),
+        (None, "web-1", {}, "A pod needs a namespace"),
+        (None, None, {}, "Name a pod, a namespace, or a label"),
+    ],
+)
+def test_manual_alert_rejects_incomplete_targets(
+    namespace: str | None, pod: str | None, labels: dict[str, str], message: str
+) -> None:
+    with pytest.raises(AlertParseError, match=message):
+        manual_alert(namespace, pod, labels=labels)
+
+
+@pytest.mark.parametrize(
+    ("namespace", "pod", "labels", "target"),
+    [
+        ("demo", "web-1", {}, "pod demo/web-1"),
+        ("demo", None, {}, "namespace demo"),
+        ("demo", None, {"service": "web", "job": "x"}, "job=x, service=web in namespace demo"),
+        (None, None, {"node": "worker-1"}, "node=worker-1"),
+    ],
+)
+def test_manual_target_describes_the_investigation(
+    namespace: str | None, pod: str | None, labels: dict[str, str], target: str
+) -> None:
+    assert manual_target(namespace, pod, labels) == target

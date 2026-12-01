@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
-from kube_triage_agent.agent.gather import KNOWN_ALERTS
+from kube_triage_agent.agent.subject import PLANNED_ALERTS
 
 REPO = Path(__file__).resolve().parent.parent
 CHART = REPO / "deploy" / "helm" / "kube-triage-agent"
@@ -299,15 +299,62 @@ def test_prometheus_rule_has_production_durations_and_routes_to_the_agent() -> N
         "ContainerOOMKilled": "2m",
         "ContainerImagePullFailing": "10m",
         "PodNotReady": "15m",
+        "PersistentVolumeClaimPending": "15m",
+        "JobFailed": "5m",
+        "HorizontalPodAutoscalerMaxedOut": "15m",
+        "ServiceWithoutReadyEndpoints": "5m",
+        "NodeNotReady": "10m",
+        "NodeUnderPressure": "10m",
     }
-    assert set(rules) <= KNOWN_ALERTS
+    assert set(rules) <= PLANNED_ALERTS
     for rule in rules.values():
         assert rule["labels"]["triage"] == "enabled"
-        assert "{{ $labels.namespace }}/{{ $labels.pod }}" in rule["annotations"]["summary"]
     crash_loop = normalized(rules["ContainerCrashLooping"]["expr"])
     assert 'kube_pod_container_status_restarts_total{namespace!~"kube-system"}[10m]' in crash_loop
     assert 'waiting_reason{namespace!~"kube-system", reason="CrashLoopBackOff"}' in crash_loop
     assert "more than 10m" in rules["ContainerImagePullFailing"]["annotations"]["description"]
+
+
+# The labels that each rule keeps, which name the object of the alert for the agent.
+RULE_LABELS = {
+    "ContainerCrashLooping": ["namespace", "pod", "container"],
+    "ContainerOOMKilled": ["namespace", "pod", "container"],
+    "ContainerImagePullFailing": ["namespace", "pod", "container"],
+    "PodNotReady": ["namespace", "pod", "container"],
+    "PersistentVolumeClaimPending": ["namespace", "persistentvolumeclaim"],
+    "JobFailed": ["namespace", "job_name"],
+    "HorizontalPodAutoscalerMaxedOut": ["namespace", "horizontalpodautoscaler"],
+    "ServiceWithoutReadyEndpoints": ["namespace", "service"],
+    "NodeNotReady": ["node"],
+    "NodeUnderPressure": ["node", "condition"],
+}
+
+
+def test_every_rule_keeps_the_labels_of_its_object_and_drops_the_exporter_labels() -> None:
+    rules = rules_by_alert(render("--set", "prometheusRule.enabled=true"))
+
+    assert set(rules) == set(RULE_LABELS)
+    for name, rule in rules.items():
+        grouping = re.findall(r"max by \(([^)]*)\)", rule["expr"])[0]
+        assert [label.strip() for label in grouping.split(",")] == RULE_LABELS[name], name
+        annotations = rule["annotations"]["summary"] + rule["annotations"]["description"]
+        for label in RULE_LABELS[name]:
+            assert f"$labels.{label}" in annotations, (name, label)
+
+
+def test_node_rules_ignore_the_namespace_matcher() -> None:
+    rules = rules_by_alert(
+        render(
+            "--set",
+            "prometheusRule.enabled=true",
+            "--set-string",
+            'prometheusRule.namespaceMatcher=namespace=~"payments"',
+        )
+    )
+
+    for name, rule in rules.items():
+        matched = 'namespace=~"payments"' in rule["expr"]
+        assert matched is not name.startswith("Node"), name
 
 
 def test_prometheus_rule_expressions_match_the_demo_rules(tmp_path: Path) -> None:
@@ -324,6 +371,12 @@ prometheusRule:
     oomKilled: 1m
     imagePullFailing: 1m
     podNotReady: 1m
+    claimPending: 1m
+    jobFailed: 1m
+    autoscalerMaxedOut: 1m
+    serviceWithoutEndpoints: 1m
+    nodeNotReady: 1m
+    nodePressure: 1m
 """,
     )
 

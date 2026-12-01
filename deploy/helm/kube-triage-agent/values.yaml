@@ -98,8 +98,9 @@ prometheusRule:
   # The Prometheus of the kube-prometheus-stack selects only rules labeled with its
   # release name by default, for example release: kube-prometheus-stack.
   labels: {}
-  # PromQL label matcher that limits the namespaces whose containers the rules watch, for
-  # example namespace=~"payments|orders". Empty watches every namespace.
+  # PromQL label matcher that limits the namespaces whose pods, claims, Jobs, autoscalers,
+  # and Services the rules watch, for example namespace=~"payments|orders". Empty watches
+  # every namespace. The node rules ignore it, because nodes are not namespaced.
   namespaceMatcher: 'namespace!~"kube-system"'
   # How long each condition must hold before its alert fires. Longer durations ignore
   # short disruptions such as rollouts and slow image pulls.
@@ -108,6 +109,12 @@ prometheusRule:
     oomKilled: 2m
     imagePullFailing: 10m
     podNotReady: 15m
+    claimPending: 15m
+    jobFailed: 5m
+    autoscalerMaxedOut: 15m
+    serviceWithoutEndpoints: 5m
+    nodeNotReady: 10m
+    nodePressure: 10m
 
 # Create an AlertmanagerConfig that routes the triage alerts to the agent, for clusters
 # that run the Prometheus Operator. Off by default, because the demo configures the route

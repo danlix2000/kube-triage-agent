@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from kube_triage_agent.agent.subject import AlertSubject, find_subject
+
 
 class RootCauseCategory(StrEnum):
     """Root cause categories. A test keeps them in sync with scenarios/categories.yaml."""
@@ -98,11 +100,28 @@ class Incident(BaseModel):
     fingerprint: str
 
     @property
+    def subject(self) -> AlertSubject | None:
+        """The object other than a pod that the alert is about, such as a Job or a node."""
+        return find_subject(self.alert_name, self.namespace, self.pod, self.labels)
+
+    @property
     def target(self) -> str:
-        """A short description of the affected object, such as demo/web-1."""
+        """A short description of the affected object, such as demo/web-1 or Job demo/backup."""
+        subject = self.subject
+        if subject is not None:
+            return subject.describe()
         if self.namespace and self.pod:
             return f"{self.namespace}/{self.pod}"
         return self.namespace or "cluster"
+
+    @property
+    def target_container(self) -> str | None:
+        """The container of the affected pod, or None when the alert is about another object.
+
+        An alert about another object can carry the container label of the exporter of its
+        metric, such as kube-state-metrics, which is not part of the affected object.
+        """
+        return None if self.subject is not None else self.container
 
 
 class EvidenceRecord(BaseModel):

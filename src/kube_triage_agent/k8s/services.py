@@ -17,6 +17,7 @@ from kube_triage_agent.results import ToolError
 SERVICE_NAME_LABEL = "kubernetes.io/service-name"
 DEFAULT_ENDPOINT_LIMIT = 20
 DEFAULT_SERVICE_LIMIT = 20
+DEFAULT_LABEL_VALUE_LIMIT = 10
 
 
 def selects(service: V1Service, labels: Mapping[str, str]) -> bool:
@@ -114,7 +115,11 @@ def get_service_endpoints(
     endpoint_limit: int = DEFAULT_ENDPOINT_LIMIT,
     timeout: float | None = None,
 ) -> ServiceEndpoints | ToolError:
-    """Return the selector and ports of a Service and its ready and not ready endpoints."""
+    """Return the selector, ports, selected pods, and endpoints of a Service.
+
+    The number of pods that the selector matches tells a selector that matches no pod
+    apart from a Service whose pods are not ready.
+    """
     timeout = timeout or clients.timeout
     service = call_api(
         f"Service {namespace}/{name}",
@@ -130,7 +135,40 @@ def get_service_endpoints(
     )
     if isinstance(slices, ToolError):
         return slices
-    return _service_endpoints(service, slices.items, endpoint_limit)
+    summary = _service_endpoints(service, slices.items, endpoint_limit)
+    if not summary.selector:
+        return summary
+    label_selector = ",".join(f"{key}={value}" for key, value in sorted(summary.selector.items()))
+    pods = call_api(
+        f"Pods selected by Service {namespace}/{name}",
+        lambda: clients.core.list_namespaced_pod(
+            namespace, label_selector=label_selector, _request_timeout=timeout
+        ),
+    )
+    selected = pods if isinstance(pods, ToolError) else len(pods.items)
+    summary = summary.model_copy(update={"selected_pods": selected})
+    if selected != 0:
+        return summary
+    # The selector matches no pod, often because the pods carry a different value for one
+    # of its keys, such as a renamed app label. The values that the pods have show that.
+    keys = sorted(summary.selector)
+    labeled = call_api(
+        f"Pods with the selector keys of Service {namespace}/{name}",
+        lambda: clients.core.list_namespaced_pod(
+            namespace, label_selector=",".join(keys), _request_timeout=timeout
+        ),
+    )
+    if isinstance(labeled, ToolError):
+        return summary
+    values: dict[str, list[str]] = {}
+    for key in keys:
+        found = {
+            str(labels[key])
+            for pod in labeled.items
+            if (labels := (pod.metadata.labels if pod.metadata else None) or {}) and key in labels
+        }
+        values[key] = sorted(found)[:DEFAULT_LABEL_VALUE_LIMIT]
+    return summary.model_copy(update={"pod_label_values": values})
 
 
 @guarded

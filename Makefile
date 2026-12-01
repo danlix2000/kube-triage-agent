@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help install hooks lint format test coverage check-style chart-check terraform-check \
-	prereqs cluster monitoring prometheus alertmanager grafana clean \
+	prereqs cluster monitoring metrics-server prometheus alertmanager grafana clean \
 	scenarios scenario scenario-reset run send-test-alert \
 	image load deploy logs undeploy up rbac-check ollama-bridge \
 	aws-prereqs aws-up aws-down
@@ -47,6 +47,9 @@ cluster: ## Create the kind cluster if it does not already exist
 
 monitoring: ## Install kube-prometheus-stack and the demo alert rules
 	@sh scripts/monitoring.sh
+
+metrics-server: ## Install metrics-server, which the hpa-maxed scenario needs
+	@sh scripts/metrics_server.sh
 
 prometheus: ## Port-forward Prometheus to http://localhost:9090
 	@sh scripts/port_forward.sh prometheus

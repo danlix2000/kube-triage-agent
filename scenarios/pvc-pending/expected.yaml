@@ -1,0 +1,14 @@
+# Expected triage result for the pvc-pending scenario, used for automated evaluation.
+scenario: pvc-pending
+namespace: demo
+# The Deployment or Job that fails. Its pod names start with this name.
+workload: ledger-db
+alert: PersistentVolumeClaimPending
+root_cause_category: storage
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [storage]
+# Facts that the probable root cause of a correct report mentions, matched without regard
+# to case.
+key_facts: ["ledger-data", "fast-ssd"]
+# Other alerts that the scenario triggers and that share the root cause.
+related_alerts: []

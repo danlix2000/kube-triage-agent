@@ -7,8 +7,9 @@ from kubernetes import client as k8s
 
 from kube_triage_agent.agent import parse_alert
 from kube_triage_agent.agent.context import ToolContext
-from kube_triage_agent.agent.gather import AlertSubject, alert_subject, gather_evidence
+from kube_triage_agent.agent.gather import gather_evidence
 from kube_triage_agent.agent.models import EvidenceRecord
+from kube_triage_agent.agent.subject import AlertSubject
 from kube_triage_agent.k8s.models import AutoscalerList, JobStatus, ServiceEndpointsList
 from tests.builders import (
     ApiMocks,
@@ -98,12 +99,34 @@ def record(records: list[EvidenceRecord], source: str) -> EvidenceRecord:
             {"labels": {"alertname": "NodeDiskFull", "node": "kube-triage-worker"}},
             AlertSubject("Node", "kube-triage-worker"),
         ),
+        (
+            {"labels": {"alertname": "NodeNotReady", "node": "kube-triage-worker"}},
+            AlertSubject("Node", "kube-triage-worker"),
+        ),
+        (
+            {
+                "labels": {
+                    "alertname": "NodeUnderPressure",
+                    "node": "kube-triage-worker",
+                    "condition": "MemoryPressure",
+                }
+            },
+            AlertSubject("Node", "kube-triage-worker"),
+        ),
+        (
+            object_alert("CheckoutErrorRateHigh", service="checkout-web"),
+            AlertSubject("Service", "checkout-web", "demo"),
+        ),
+        (
+            object_alert("ServiceWithoutReadyEndpoints", pod=KSM_POD, service="pricing-api"),
+            AlertSubject("Service", "pricing-api", "demo"),
+        ),
     ],
 )
 def test_alert_subject_names_the_object_of_the_alert(
     raw_alert: dict[str, Any], expected: AlertSubject
 ) -> None:
-    assert alert_subject(parse_alert(raw_alert)) == expected
+    assert parse_alert(raw_alert).subject == expected
 
 
 @pytest.mark.parametrize(
@@ -119,7 +142,7 @@ def test_alert_subject_names_the_object_of_the_alert(
     ],
 )
 def test_alert_subject_is_none_for_pod_and_namespace_alerts(raw_alert: dict[str, Any]) -> None:
-    assert alert_subject(parse_alert(raw_alert)) is None
+    assert parse_alert(raw_alert).subject is None
 
 
 # Alerts about objects other than pods
@@ -306,6 +329,8 @@ def test_evicted_pod_adds_node_conditions_and_events() -> None:
         "Error: getaddrinfo ENOTFOUND db.demo.svc",
         "could not translate host name: Temporary failure in name resolution",
         "lookup orders-db on 10.96.0.10:53: no such host",
+        "wget: bad address 'inventory-service:8080'",
+        "wget: can't connect to remote host (10.96.229.244): Connection refused",
     ],
 )
 def test_connection_errors_in_the_logs_add_the_services_of_the_namespace(line: str) -> None:

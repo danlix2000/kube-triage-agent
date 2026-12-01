@@ -7,10 +7,16 @@ known alert still collects the relevant evidence.
 """
 
 import re
-from dataclasses import dataclass
 
 from kube_triage_agent.agent.context import ToolContext
-from kube_triage_agent.agent.models import EvidenceRecord, Incident
+from kube_triage_agent.agent.models import EvidenceRecord
+from kube_triage_agent.agent.subject import (
+    KNOWN_ALERTS,
+    MEMORY_ALERTS,
+    NOT_READY_ALERTS,
+    ROLLOUT_ALERTS,
+    AlertSubject,
+)
 from kube_triage_agent.k8s import (
     get_autoscaler_status,
     get_cronjob_status,
@@ -24,66 +30,19 @@ from kube_triage_agent.k8s import (
     get_pod_status,
     get_pvc_status,
     get_rollout_history,
+    get_service_endpoints,
     list_autoscalers,
     list_service_endpoints,
 )
-from kube_triage_agent.k8s.models import CronJobStatus, JobStatus, OwnerWorkload, PodLogs, PodStatus
+from kube_triage_agent.k8s.models import (
+    CronJobStatus,
+    JobStatus,
+    OwnerWorkload,
+    PodLogs,
+    PodStatus,
+    ServiceEndpoints,
+)
 from kube_triage_agent.results import ErrorKind, ToolError
-
-# Each family holds the alert of the triage rules of this project and the matching alert of
-# the kube-prometheus-stack, so that both get the same evidence. Any other alert with a
-# namespace and a pod label gets the generic pod and workload investigation, unless its
-# labels name another object, as alert_subject describes.
-CRASH_LOOP_ALERTS = frozenset({"ContainerCrashLooping", "KubePodCrashLooping"})
-WAITING_ALERTS = frozenset({"ContainerImagePullFailing", "KubeContainerWaiting"})
-MEMORY_ALERTS = frozenset({"ContainerOOMKilled"})
-NOT_READY_ALERTS = frozenset({"PodNotReady", "KubePodNotReady"})
-ROLLOUT_ALERTS = CRASH_LOOP_ALERTS | WAITING_ALERTS
-KNOWN_ALERTS = ROLLOUT_ALERTS | MEMORY_ALERTS | NOT_READY_ALERTS
-
-# Standard alerts of the kube-prometheus-stack about objects other than pods.
-JOB_ALERTS = frozenset({"KubeJobFailed", "KubeJobNotCompleted"})
-AUTOSCALER_ALERTS = frozenset({"KubeHpaMaxedOut", "KubeHpaReplicasMismatch"})
-VOLUME_ALERTS = frozenset({"KubePersistentVolumeFillingUp", "KubePersistentVolumeInodesFillingUp"})
-DEPLOYMENT_ALERTS = frozenset(
-    {
-        "KubeDeploymentReplicasMismatch",
-        "KubeDeploymentRolloutStuck",
-        "KubeDeploymentGenerationMismatch",
-    }
-)
-STATEFUL_SET_ALERTS = frozenset(
-    {
-        "KubeStatefulSetReplicasMismatch",
-        "KubeStatefulSetGenerationMismatch",
-        "KubeStatefulSetUpdateNotRolledOut",
-    }
-)
-NODE_ALERTS = frozenset(
-    {
-        "KubeNodeNotReady",
-        "KubeNodeUnreachable",
-        "KubeNodePressure",
-        "KubeNodeEviction",
-        "KubeNodeReadinessFlapping",
-        "KubeletTooManyPods",
-    }
-)
-
-NODE_LABEL = "node"
-# The labels that kube-state-metrics and the kubelet use to name an object, with the kind
-# of the object and its standard alerts. An alert with one of these labels and no pod label
-# is about that object. So is a standard alert about the object even with a pod label,
-# because an alert on a kube-state-metrics series can carry the pod label of the
-# kube-state-metrics pod that exports the series.
-SUBJECT_LABELS: tuple[tuple[str, str, frozenset[str]], ...] = (
-    ("job_name", "Job", JOB_ALERTS),
-    ("cronjob", "CronJob", frozenset()),
-    ("horizontalpodautoscaler", "HorizontalPodAutoscaler", AUTOSCALER_ALERTS),
-    ("persistentvolumeclaim", "PersistentVolumeClaim", VOLUME_ALERTS),
-    ("deployment", "Deployment", DEPLOYMENT_ALERTS),
-    ("statefulset", "StatefulSet", STATEFUL_SET_ALERTS),
-)
 
 IMAGE_PULL_REASONS = frozenset({"ErrImagePull", "ImagePullBackOff", "InvalidImageName"})
 _MISSING_PREVIOUS = frozenset({ErrorKind.NOT_FOUND, ErrorKind.INVALID_REQUEST})
@@ -92,7 +51,7 @@ _MAX_CLAIMS = 3
 # Log messages that show a failed connection to another service, such as a database.
 _DEPENDENCY_ERRORS = re.compile(
     r"connection refused|connection reset by peer|connection timed out|i/o timeout"
-    r"|no route to host|no such host|name or service not known"
+    r"|no route to host|no such host|name or service not known|bad address"
     r"|temporary failure in name resolution|unknownhostexception"
     r"|econnrefused|enotfound|eai_again|etimedout"
     r"|could not connect|couldn't connect|unable to connect|failed to connect"
@@ -101,37 +60,10 @@ _DEPENDENCY_ERRORS = re.compile(
 )
 
 
-@dataclass(frozen=True)
-class AlertSubject:
-    """The object that an alert is about when it is not a pod. A node has no namespace."""
-
-    kind: str
-    name: str
-    namespace: str | None = None
-
-
-def alert_subject(incident: Incident) -> AlertSubject | None:
-    """Return the object that an alert is about, or None for a pod or namespace alert."""
-    labels = incident.labels
-    node = labels.get(NODE_LABEL)
-    if node and incident.alert_name in NODE_ALERTS:
-        return AlertSubject("Node", node)
-    if incident.alert_name in KNOWN_ALERTS:
-        return None
-    if incident.namespace:
-        for label, kind, alerts in SUBJECT_LABELS:
-            name = labels.get(label)
-            if name and (incident.pod is None or incident.alert_name in alerts):
-                return AlertSubject(kind, name, incident.namespace)
-    if node and incident.pod is None:
-        return AlertSubject("Node", node)
-    return None
-
-
 def gather_evidence(context: ToolContext) -> list[EvidenceRecord]:
     """Run the tools that apply to the incident and return their rendered results."""
     incident = context.incident
-    subject = alert_subject(incident)
+    subject = incident.subject
     if subject is not None:
         return _gather_subject(context, subject)
     if incident.namespace is None:
@@ -188,6 +120,39 @@ def _cron_job_records(context: ToolContext, namespace: str, name: str) -> list[E
     return records
 
 
+def _service_records(context: ToolContext, namespace: str, name: str) -> list[EvidenceRecord]:
+    """The endpoints of a Service, and the status and events of a pod that is not ready.
+
+    A Service without endpoints shows its selector and how many pods match it. When pods
+    match but are not ready, the first of them shows why, such as a failing readiness probe.
+    """
+    clients = context.clients
+    service = get_service_endpoints(clients, namespace, name)
+    records = [context.record("service_endpoints", f"Service {name}", service)]
+    if not isinstance(service, ServiceEndpoints):
+        return records
+    pod = next(
+        (
+            endpoint.target.removeprefix("Pod/")
+            for endpoint in service.endpoints or []
+            if not endpoint.ready and endpoint.target and endpoint.target.startswith("Pod/")
+        ),
+        None,
+    )
+    if pod is not None:
+        records.append(
+            context.record(
+                "pod_status", f"Status of pod {pod}", get_pod_status(clients, namespace, pod)
+            )
+        )
+        records.append(
+            context.record(
+                "pod_events", f"Events of pod {pod}", get_pod_events(clients, namespace, pod)
+            )
+        )
+    return records
+
+
 def _gather_subject(context: ToolContext, subject: AlertSubject) -> list[EvidenceRecord]:
     """Gather the evidence of an alert about a node or a namespaced object other than a pod."""
     namespace = subject.namespace
@@ -217,6 +182,8 @@ def _gather_subject(context: ToolContext, subject: AlertSubject) -> list[Evidenc
                 get_pvc_status(clients, namespace, name),
             )
         )
+    elif subject.kind == "Service":
+        records += _service_records(context, namespace, name)
     else:
         if subject.kind == "Deployment":
             records.append(

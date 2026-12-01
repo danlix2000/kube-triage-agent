@@ -103,8 +103,16 @@ sequenceDiagram
 | `ContainerOOMKilled` | A container was terminated with `OOMKilled` and restarted within the last 10 minutes | `warning` |
 | `ContainerImagePullFailing` | A container is waiting with `ErrImagePull` or `ImagePullBackOff` | `warning` |
 | `PodNotReady` | A container in a pending or running pod is not ready for any other reason | `warning` |
+| `PersistentVolumeClaimPending` | A PersistentVolumeClaim that a pod uses is `Pending` | `warning` |
+| `JobFailed` | A Job has the `Failed` condition, for example after reaching its backoff limit | `warning` |
+| `HorizontalPodAutoscalerMaxedOut` | A HorizontalPodAutoscaler runs at its maximum replicas, and its minimum differs from its maximum | `warning` |
+| `ServiceWithoutReadyEndpoints` | A Service other than an `ExternalName` Service has no ready endpoint | `critical` |
+| `NodeNotReady` | A node that is not cordoned is not ready | `critical` |
+| `NodeUnderPressure` | A node that is not cordoned reports `MemoryPressure`, `DiskPressure`, or `PIDPressure` | `warning` |
 
-Every alert carries the labels `namespace`, `pod`, `container`, `severity`, and `triage: enabled`, and the annotations `summary` and `description`. Pods in the `kube-system` and `monitoring` namespaces are excluded.
+Every alert carries the labels `severity` and `triage: enabled`, the annotations `summary` and `description`, and the labels that name its object: `namespace`, `pod`, and `container` for a container, `namespace` and `persistentvolumeclaim`, `job_name`, `horizontalpodautoscaler`, or `service` for the other namespaced objects, and `node` for a node. Each rule aggregates its series to these labels, so the alerts never carry the `pod` label of kube-state-metrics, which exports the metrics. Objects in the `kube-system` and `monitoring` namespaces are excluded.
+
+kube-state-metrics does not name the Service of an EndpointSlice, so `ServiceWithoutReadyEndpoints` takes the name of the Service from the name of the slice: the Service name with the suffix that the EndpointSlice controller generates, or without a suffix for the `kubernetes` Service. It needs the EndpointSlice metrics of kube-state-metrics, which the kube-prometheus-stack enables by default.
 
 Alertmanager, configured in [deploy/monitoring/values.yaml](../deploy/monitoring/values.yaml), sends every alert labeled `triage: enabled` to the agent and every other alert to a `null` receiver:
 
@@ -155,23 +163,26 @@ The agent is a LangGraph graph with four nodes that run in order.
 
 ### parse_alert
 
-Normalizes an Alertmanager alert into an incident with the alert name, status, severity, namespace, pod, container, labels, annotations, start time, and fingerprint. When the alert has no fingerprint, the agent computes the one that Alertmanager assigns to the label set. An investigation started with `kube-triage investigate` has no alert, so its severity is `not provided`.
+Normalizes an Alertmanager alert into an incident with the alert name, status, severity, namespace, pod, container, labels, annotations, start time, and fingerprint. When the alert has no fingerprint, the agent computes the one that Alertmanager assigns to the label set. An investigation started with `kube-triage investigate` has no alert, so its severity is `not provided`. Its `--label` option adds labels such as `job_name=backup` or `node=worker-1`, so that a manual investigation of an object other than a pod gathers the same evidence as the matching alert.
+
+The incident names the object that the alert is about, as [gather_evidence](#gather_evidence) decides it. The report, the Slack message, and the log name that object, such as `Job demo/invoice-export` or `Node kube-triage-worker`, and leave out the container label of an alert about an object other than a pod, which names the container of kube-state-metrics.
 
 ### gather_evidence
 
 Calls the relevant tools without the model, so that even a weak model receives the core facts. The plan depends on what the alert is about: a pod, another object, or a namespace.
 
-**Alerts about other objects.** When a label of the alert names an object other than a pod, the agent gathers the evidence of that object instead. The label counts when the alert has no `pod` label, or when the alert is one of the standard alerts of the kube-prometheus-stack about that object, because an alert on a kube-state-metrics series can carry the pod label of the kube-state-metrics pod that exports the series. The `node` label counts for the standard node alerts, and for any other alert without a pod label whose labels name no other object.
+**Alerts about other objects.** When a label of the alert names an object other than a pod, the agent gathers the evidence of that object instead. The label counts when the alert has no `pod` label, or when the alert is one of the known alerts about that object. A known alert counts even with a `pod` label, because the standard alerts of the kube-prometheus-stack that do not aggregate their series, such as `KubeJobFailed`, `KubeHpaMaxedOut`, `KubeDeploymentReplicasMismatch`, and `KubeNodeNotReady`, carry the `pod`, `container`, and `service` labels of the kube-state-metrics pod that exports the series. On the demo cluster, `KubeJobFailed` arrives with `pod=kube-prometheus-stack-kube-state-metrics-...` next to `job_name` and the namespace of the Job, and a test keeps that label set. The `node` label counts for the known node alerts, and for any other alert without a pod label whose labels name no other object. The `service` label comes last, because it also names the Service through which Prometheus scrapes a target, such as `kube-prometheus-stack-kubelet` on `CPUThrottlingHigh`, which stays a pod alert.
 
-| Label | Standard alerts | Evidence |
+| Label | Known alerts, from this project and the kube-prometheus-stack | Evidence |
 | --- | --- | --- |
-| `job_name` | `KubeJobFailed`, `KubeJobNotCompleted` | Job status with its failed pods and the last lines of their logs, the CronJob that created the Job, and warning events of the namespace |
+| `job_name` | `JobFailed`, `KubeJobFailed`, `KubeJobNotCompleted` | Job status with its failed pods and the last lines of their logs, the CronJob that created the Job, and warning events of the namespace |
 | `cronjob` | None | CronJob status, the status of its most recent failed Job, and warning events of the namespace |
-| `horizontalpodautoscaler` | `KubeHpaMaxedOut`, `KubeHpaReplicasMismatch` | Autoscaler status and warning events of the namespace |
-| `persistentvolumeclaim` | `KubePersistentVolumeFillingUp`, `KubePersistentVolumeInodesFillingUp` | PersistentVolumeClaim status with its StorageClass and events, and warning events of the namespace |
+| `horizontalpodautoscaler` | `HorizontalPodAutoscalerMaxedOut`, `KubeHpaMaxedOut`, `KubeHpaReplicasMismatch` | Autoscaler status and warning events of the namespace |
+| `persistentvolumeclaim` | `PersistentVolumeClaimPending`, `KubePersistentVolumeFillingUp`, `KubePersistentVolumeInodesFillingUp` | PersistentVolumeClaim status with its StorageClass and events, and warning events of the namespace |
 | `deployment` | `KubeDeploymentReplicasMismatch`, `KubeDeploymentRolloutStuck`, `KubeDeploymentGenerationMismatch` | Rollout history, the autoscalers of the Deployment, and warning events of the namespace |
 | `statefulset` | `KubeStatefulSetReplicasMismatch`, `KubeStatefulSetGenerationMismatch`, `KubeStatefulSetUpdateNotRolledOut` | The autoscalers of the StatefulSet and warning events of the namespace |
-| `node` | `KubeNodeNotReady`, `KubeNodeUnreachable`, `KubeNodePressure`, `KubeNodeEviction`, `KubeNodeReadinessFlapping`, `KubeletTooManyPods` | Node conditions and node events |
+| `service` | `ServiceWithoutReadyEndpoints` | The selector, ports, and endpoints of the Service with the number of pods that its selector matches, the status and events of the first pod that is not ready, and warning events of the namespace |
+| `node` | `NodeNotReady`, `NodeUnderPressure`, `KubeNodeNotReady`, `KubeNodeUnreachable`, `KubeNodePressure`, `KubeNodeEviction`, `KubeNodeReadinessFlapping`, `KubeletTooManyPods` | Node conditions and node events |
 
 **Pod alerts.** Every other alert with a pod gets the pod status, the pod events, the container logs, and the owner workload. The logs of the previous container instance are added when the container has restarted. Further tools depend on the alert name and on symptoms in the pod status and the logs:
 
@@ -183,7 +194,7 @@ Calls the relevant tools without the model, so that even a weak model receives t
 | A pod that was evicted from its node | Node conditions and node events |
 | A container that has restarted | Container restart rate from Prometheus |
 | `PodNotReady` or `KubePodNotReady` | The Services that select the pod, with their ready endpoints |
-| A log line about a failed connection, such as `connection refused` or `no such host` | Every Service of the namespace with its ready endpoints, Services without ready endpoints first |
+| A log line about a failed connection, such as `connection refused`, `no such host`, or `bad address` | Every Service of the namespace with its ready endpoints, Services without ready endpoints first |
 | A pod in the `Pending` phase | Up to three PersistentVolumeClaims of the pod, and warning events of the namespace, which record scheduling, volume, and quota problems |
 | An alert without a pod | Warning events of the namespace |
 
@@ -256,7 +267,7 @@ Each tool applies a timeout and returns either a compact result or an error resu
 | `get_job_status` | Progress, limits, and conditions of a Job, its events, and its most recent failed pods with their exit codes and the last lines of their logs |
 | `get_cronjob_status` | Schedule of a CronJob, when it was last scheduled and last succeeded, and its most recent Jobs with their results |
 | `get_autoscaler_status` | Current and desired replicas, replica limits, metrics with their targets and current values, and conditions of a HorizontalPodAutoscaler, or of every autoscaler in the namespace |
-| `get_service_endpoints` | Selector and ports of a Service and its ready, not ready, and terminating endpoints from its EndpointSlices, or the endpoint counts of every Service in the namespace |
+| `get_service_endpoints` | Selector and ports of a Service, the number of pods that its selector matches, and its ready, not ready, and terminating endpoints from its EndpointSlices, or the endpoint counts of every Service in the namespace. When the selector matches no pod, the values that the pods of the namespace have for its keys show a selector that names the wrong value. |
 | `get_container_memory` | Current and peak working set memory of each container compared to its limit, from Prometheus |
 | `get_container_restarts` | Total restarts and the restart rate of each container, from Prometheus |
 

@@ -1,0 +1,13 @@
+# Values for metrics-server in the kind cluster, used by make metrics-server. The hpa-maxed
+# scenario needs it, because a HorizontalPodAutoscaler reads CPU usage from the metrics API.
+# The kubelets of kind serve self-signed certificates, so metrics-server does not verify
+# them. Do not use this setting on a cluster with real workloads.
+args:
+  - --kubelet-insecure-tls
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

@@ -1,0 +1,81 @@
+# search-indexer uses all the CPU that its limit of 20m allows, which is 200 percent of
+# its request of 10m. The autoscaler targets 50 percent, so it wants more replicas than
+# its maximum of 2 and stays at that maximum. The load is capped by the CPU limit, so the
+# scenario uses at most 40m of CPU. It needs metrics-server, which make metrics-server
+# installs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search-indexer
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: search-indexer
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: hpa-maxed
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: search-indexer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: search-indexer
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: hpa-maxed
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: search-indexer
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "search-indexer reindexing the product catalog"
+              while :
+              do
+                :
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              cpu: 20m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: search-indexer
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: search-indexer
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: hpa-maxed
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: search-indexer
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50

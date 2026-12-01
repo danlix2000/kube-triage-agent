@@ -1,6 +1,8 @@
-# Fast alerts for demonstrating kube-triage-agent. Every alert carries the namespace, pod,
-# and container labels, and the triage=enabled label that routes it to the agent.
-# Workloads in the kube-system and monitoring namespaces are excluded.
+# Fast alerts for demonstrating kube-triage-agent. Every alert carries the triage=enabled
+# label that routes it to the agent, and the labels of the object it is about: the
+# namespace, pod, and container of a container, the namespace and name of a claim, Job,
+# autoscaler, or Service, or the name of a node. Objects in the kube-system and monitoring
+# namespaces are excluded.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -90,3 +92,107 @@ spec:
           annotations:
             summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} is not ready.
             description: Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has not been ready for more than 1 minute.
+
+        # A claim that stays Pending while a pod waits for it cannot be provisioned or bound,
+        # for example because its StorageClass does not exist. With a WaitForFirstConsumer
+        # StorageClass, a claim stays Pending by design until a pod uses it, so only claims
+        # that a pod references count. The aggregation drops the target labels that
+        # kube-state-metrics adds, such as the name of its own pod.
+        - alert: PersistentVolumeClaimPending
+          expr: |
+            max by (namespace, persistentvolumeclaim) (
+              kube_persistentvolumeclaim_status_phase{namespace!~"kube-system|monitoring", phase="Pending"} == 1
+              and on (namespace, persistentvolumeclaim)
+              kube_pod_spec_volumes_persistentvolumeclaims_info
+            )
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: PersistentVolumeClaim {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is pending.
+            description: PersistentVolumeClaim {{ $labels.persistentvolumeclaim }} in namespace {{ $labels.namespace }} is used by a pod and has been pending for more than 1 minute.
+
+        # A Job gets the Failed condition when it reaches its backoff limit or its deadline.
+        - alert: JobFailed
+          expr: |
+            max by (namespace, job_name) (
+              kube_job_failed{namespace!~"kube-system|monitoring", condition="true"}
+            ) == 1
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Job {{ $labels.namespace }}/{{ $labels.job_name }} failed.
+            description: Job {{ $labels.job_name }} in namespace {{ $labels.namespace }} has failed for more than 1 minute, for example after reaching its backoff limit.
+
+        # Like KubeHpaMaxedOut of the kube-prometheus-stack, an autoscaler whose minimum and
+        # maximum are equal is left out, because it cannot scale in either case.
+        - alert: HorizontalPodAutoscalerMaxedOut
+          expr: |
+            max by (namespace, horizontalpodautoscaler) (
+              kube_horizontalpodautoscaler_status_current_replicas{namespace!~"kube-system|monitoring"}
+              >= on (namespace, horizontalpodautoscaler)
+              kube_horizontalpodautoscaler_spec_max_replicas
+              and on (namespace, horizontalpodautoscaler)
+              kube_horizontalpodautoscaler_spec_max_replicas != kube_horizontalpodautoscaler_spec_min_replicas
+            )
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: HorizontalPodAutoscaler {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} runs at its maximum replicas.
+            description: HorizontalPodAutoscaler {{ $labels.horizontalpodautoscaler }} in namespace {{ $labels.namespace }} has run at its maximum number of replicas for more than 1 minute.
+
+        # A Service without ready endpoints refuses every connection, for example when its
+        # selector matches no pod or none of its pods is ready. kube-state-metrics does not
+        # name the Service of an EndpointSlice, so the name of the Service comes from the
+        # name of the slice: the Service name with a generated suffix, or without one for
+        # the kubernetes Service. ExternalName Services have no endpoints and are left out.
+        - alert: ServiceWithoutReadyEndpoints
+          expr: |
+            max by (namespace, service) (
+              kube_service_info{namespace!~"kube-system|monitoring"}
+              unless on (namespace, service)
+              kube_service_spec_type{type="ExternalName"}
+              unless on (namespace, service)
+              label_replace(kube_endpointslice_endpoints{ready="true"}, "service", "$1", "endpointslice", "(.+?)(-[a-z0-9]{5})?")
+            )
+          for: 1m
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Service {{ $labels.namespace }}/{{ $labels.service }} has no ready endpoints.
+            description: Service {{ $labels.service }} in namespace {{ $labels.namespace }} has had no ready endpoints for more than 1 minute, so connections to it fail.
+
+        # Nodes are not namespaced, so the node alerts carry the node label and no namespace.
+        # Cordoned nodes are left out, because nodes that are drained for maintenance or
+        # removal often become not ready on purpose.
+        - alert: NodeNotReady
+          expr: |
+            max by (node) (kube_node_status_condition{condition="Ready", status="true"}) == 0
+            and on (node)
+            max by (node) (kube_node_spec_unschedulable) == 0
+          for: 1m
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Node {{ $labels.node }} is not ready.
+            description: Node {{ $labels.node }} has not been ready for more than 1 minute.
+
+        - alert: NodeUnderPressure
+          expr: |
+            max by (node, condition) (kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure", status="true"}) == 1
+            and on (node)
+            max by (node) (kube_node_spec_unschedulable) == 0
+          for: 1m
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Node {{ $labels.node }} reports {{ $labels.condition }}.
+            description: Node {{ $labels.node }} has reported {{ $labels.condition }} for more than 1 minute, so the kubelet may evict pods from it.

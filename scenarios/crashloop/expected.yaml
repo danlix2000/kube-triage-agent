@@ -1,8 +1,14 @@
 # Expected triage result for the crashloop scenario, used for automated evaluation.
 scenario: crashloop
 namespace: demo
+# The Deployment or Job that fails. Its pod names start with this name.
 workload: payments-api
 alert: ContainerCrashLooping
 root_cause_category: missing_config
-# Other alerts that fire for the same pod and share the root cause.
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [missing_config]
+# Facts that the probable root cause of a correct report mentions, matched without regard
+# to case.
+key_facts: ["DATABASE_URL"]
+# Other alerts that the scenario triggers and that share the root cause.
 related_alerts: []

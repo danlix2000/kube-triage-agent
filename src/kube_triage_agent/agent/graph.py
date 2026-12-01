@@ -175,7 +175,11 @@ class TriageAgent:
     def gather_evidence(self, state: AgentState) -> AgentState:
         """Call the tools that apply to the alert type, without the model."""
         evidence = gather_evidence(self._context(state["incident"]))
-        logger.info("Gathered %d evidence records", len(evidence))
+        logger.info(
+            "Gathered %d evidence records: %s",
+            len(evidence),
+            ", ".join(record.source for record in evidence) or "none",
+        )
         return {"evidence": evidence}
 
     def investigate(self, state: AgentState) -> AgentState:
