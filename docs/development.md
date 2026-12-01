@@ -35,7 +35,7 @@ make hooks
 | [E2E](../.github/workflows/e2e.yml) | Pull requests and pushes to `main` | Creates a kind cluster with a minimal monitoring stack, deploys the agent with the `fake` LLM provider, applies the crashloop scenario, and waits for the agent to log a completed investigation |
 | [Release](../.github/workflows/release.yml) | Tags of the form `vMAJOR.MINOR.PATCH` | Publishes the image, the Helm chart, and a GitHub Release, as [Cutting a release](#cutting-a-release) describes |
 
-Every action is pinned to a full commit SHA, and every job requests only the permissions it needs. Dependabot proposes weekly updates of the Python dependencies, the actions, the base images in the Dockerfile, and the Terraform providers and modules.
+Every action is pinned to a full commit SHA, and every job requests only the permissions it needs. Dependabot proposes weekly updates of the Python dependencies, the actions, the base images in the Dockerfile, and the Terraform providers and modules. Dependabot updates the uv image in the Dockerfile but not the `version` input of the setup-uv steps in the workflows, so a test in `make test` fails until both name the same uv version.
 
 ## Cutting a release
 
