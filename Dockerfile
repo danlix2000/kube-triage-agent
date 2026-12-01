@@ -5,7 +5,7 @@
 # the image contains neither uv, the source tree, nor build caches. Both stages name the
 # Python base image in full so that Dependabot can update it.
 
-FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.11 AS uv
 
 FROM python:3.12.16-slim-trixie AS builder
 
