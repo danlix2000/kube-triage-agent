@@ -37,6 +37,7 @@ crash.log
 
 # Local assistant instructions
 CLAUDE.md
+.claude/
 
 # Editors and operating systems
 .idea/
