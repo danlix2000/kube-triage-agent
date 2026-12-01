@@ -8,13 +8,17 @@ from pydantic import BaseModel
 from kube_triage_agent.config import DEFAULT_MAX_TOOL_OUTPUT_CHARS
 from kube_triage_agent.k8s import (
     K8sClients,
+    get_job_status,
     get_namespace_events,
     get_node_conditions,
+    get_node_events,
     get_owner_workload,
     get_pod_events,
     get_pod_logs,
     get_pod_status,
+    get_pvc_status,
     get_rollout_history,
+    list_service_endpoints,
 )
 from kube_triage_agent.k8s.models import OwnerWorkload, PodStatus
 from kube_triage_agent.k8s.pods import DEFAULT_TAIL_LINES
@@ -43,8 +47,10 @@ def gather_pod_evidence(
 ) -> list[EvidenceItem]:
     """Run every evidence tool that applies to a pod and return the results in order.
 
-    If the pod no longer exists, only the tools that do not need it are run: its events,
-    the namespace events, and the Prometheus metrics.
+    Besides the pod, its logs, and its owner, the tools cover the Job that runs the pod,
+    its PersistentVolumeClaims, the Services that select it, and its node. If the pod no
+    longer exists, only the tools that do not need it are run: its events, the namespace
+    events, and the Prometheus metrics.
     """
     items: list[EvidenceItem] = []
     status = get_pod_status(clients, namespace, pod)
@@ -86,15 +92,34 @@ def gather_pod_evidence(
 
         owner = get_owner_workload(clients, namespace, pod)
         items.append(EvidenceItem("Owner workload", owner))
-        if (
-            isinstance(owner, OwnerWorkload)
-            and owner.workload
-            and owner.workload.kind == "Deployment"
-        ):
+        workload = owner.workload if isinstance(owner, OwnerWorkload) else None
+        if workload is not None and workload.kind == "Deployment":
             items.append(
                 EvidenceItem(
                     "Rollout history",
-                    get_rollout_history(clients, namespace, owner.workload.name),
+                    get_rollout_history(clients, namespace, workload.name),
+                )
+            )
+        if workload is not None and workload.kind == "Job":
+            items.append(
+                EvidenceItem(
+                    f"Job {workload.name}",
+                    get_job_status(clients, namespace, workload.name, max_log_chars=max_chars // 4),
+                )
+            )
+
+    if isinstance(status, PodStatus):
+        for claim in status.persistent_volume_claims:
+            items.append(
+                EvidenceItem(
+                    f"PersistentVolumeClaim {claim}", get_pvc_status(clients, namespace, claim)
+                )
+            )
+        if status.labels:
+            items.append(
+                EvidenceItem(
+                    "Services that select the pod",
+                    list_service_endpoints(clients, namespace, pod_labels=status.labels),
                 )
             )
 
@@ -109,6 +134,7 @@ def gather_pod_evidence(
         items.append(
             EvidenceItem("Node conditions", get_node_conditions(clients, status.node_name))
         )
+        items.append(EvidenceItem("Node events", get_node_events(clients, status.node_name)))
 
     if prometheus is not None:
         items.append(EvidenceItem("Container memory", prometheus.container_memory(namespace, pod)))

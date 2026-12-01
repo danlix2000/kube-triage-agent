@@ -5,7 +5,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 
-kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, node conditions, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS. To try it, follow the [Quick start](#quick-start), which runs everything on your machine for free.
+kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, Jobs, autoscalers, volume claims, Service endpoints, node conditions and events, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS. To try it, follow the [Quick start](#quick-start), which runs everything on your machine for free.
 
 ## Highlights
 
@@ -25,7 +25,7 @@ kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own.
 
 Once the agent is deployed, every investigation runs automatically, with no human action:
 
-1. **Prometheus detects a problem.** Alert rules watch the state of every container, such as a crash loop, an out-of-memory kill, an image that cannot be pulled, or a pod that never becomes ready.
+1. **Prometheus detects a problem.** Alert rules watch containers, volume claims, Jobs, autoscalers, Services, and nodes, for a crash loop, an out-of-memory kill, an image that cannot be pulled, a pod that never becomes ready, a claim that stays pending, a failed Job, an autoscaler at its maximum, a Service without ready endpoints, or a node that is not ready or under pressure.
 2. **Alertmanager sends the alert to the agent.** Alerts labeled `triage: enabled` go to the webhook of the agent, which skips duplicates and queues the rest.
 3. **The agent investigates with read-only tools.** It first gathers the core evidence for the alert in code, then lets the model call more read-only tools within a fixed budget of turns and time. All tool output is redacted before the model sees it.
 4. **The report is delivered.** The agent writes a structured report with the probable root cause, the key evidence, remediation steps, and suggested commands that it never runs, and sends it to Slack, the console, or both.
@@ -216,16 +216,24 @@ Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespac
 | [imagepull](scenarios/imagepull/README.md) | The image tag does not exist | `ContainerImagePullFailing` | `image_not_found` |
 | [bad-config](scenarios/bad-config/README.md) | The app fails on start because a ConfigMap holds an invalid value | `ContainerCrashLooping` | `invalid_config` |
 | [readiness-failure](scenarios/readiness-failure/README.md) | The readiness probe targets the wrong port, so the pod never becomes ready | `PodNotReady` | `probe_misconfiguration` |
+| [pvc-pending](scenarios/pvc-pending/README.md) | A PersistentVolumeClaim requests a StorageClass that does not exist, so its pod is never scheduled | `PersistentVolumeClaimPending` | `storage` |
+| [job-failure](scenarios/job-failure/README.md) | A Job rejects its input on every attempt until it reaches its backoff limit | `JobFailed` | `job_failure` |
+| [no-endpoints](scenarios/no-endpoints/README.md) | A Service selector matches no pod, so a client that calls the Service never becomes ready | `ServiceWithoutReadyEndpoints` | `dependency_failure` |
+| [permission-denied](scenarios/permission-denied/README.md) | The ServiceAccount of an app may not list ConfigMaps, so the app exits with a Forbidden error | `ContainerCrashLooping` | `permission_denied` |
+| [dependency-failure](scenarios/dependency-failure/README.md) | An app cannot resolve the service it depends on, so it never becomes ready | `PodNotReady` | `dependency_failure` |
+| [hpa-maxed](scenarios/hpa-maxed/README.md) | An autoscaler runs at its maximum replicas and still cannot reach its CPU target | `HorizontalPodAutoscalerMaxedOut` | `scaling_limit` |
+
+`hpa-maxed` needs metrics-server, which `make metrics-server` installs into the kind cluster. Node pressure has no scenario, because exhausting the memory, disk, or process IDs of a node would strain the machine that runs kind. [scenarios/README.md](scenarios/README.md) lists the acceptable categories and the key facts that a correct report names for each scenario.
 
 How to run them depends on the path:
 
-- **Paths A and B.** `make scenarios` lists them, `make scenario NAME=<name>` applies one, and `make scenario-reset` deletes the `demo` namespace with every scenario in it. In Path A, the alert reaches the agent about two minutes after the scenario starts. In Path B, investigate the pod from your terminal, as [Path B](docs/path-b-kind-bedrock.md#investigate-the-pod) shows.
+- **Paths A and B.** `make scenarios` lists them, `make scenario NAME=<name>` applies one, and `make scenario-reset` deletes the `demo` namespace with every scenario in it. In Path A, the alert reaches the agent about two minutes after the scenario starts. In Path B, investigate the pod, or the Job, claim, autoscaler, or Service of the scenario, from your terminal, as [Path B](docs/path-b-kind-bedrock.md#investigate-the-pod) shows.
 - **Path C.** Apply the manifests with kubectl, as [Path C](docs/path-c-eks-bedrock.md#trigger-a-demo-incident) shows. The alert reaches the agent about two minutes later.
 - **Path D.** The `make scenario` targets work only on the kind cluster. Apply a manifest with `kubectl create namespace demo` and `kubectl apply -f scenarios/crashloop/manifest.yaml`. The triage rules of the chart then fire after their durations of 2 to 15 minutes. [Send a test alert](docs/existing-cluster.md#send-a-test-alert) shows a smaller test workload.
 
 ## Security model
 
-- **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, and workloads. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
+- **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, workloads, Jobs, CronJobs, autoscalers, PersistentVolumeClaims, StorageClasses, Services, and EndpointSlices, as [deployment.md](docs/deployment.md#rbac) lists. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
 - **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets.
 - **No automatic actions.** Suggested commands are text for a human, marked as not executed. Every tool is bound to the namespace of the alert.
 - **Untrusted input stays data.** Log lines and events can be written by anyone who runs a workload. The system prompt tells the model to treat them as data, and the model can only call the read-only tools.

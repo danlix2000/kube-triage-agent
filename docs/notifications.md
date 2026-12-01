@@ -247,7 +247,7 @@ This is the same on every path. Each report becomes one message with a colored b
 | Part | Content |
 | --- | --- |
 | Header | `Triage: <alert name> on <namespace>/<pod>` |
-| Fields | Severity, root cause category, confidence, and the container when the alert names one |
+| Fields | Severity, root cause category, confidence, and the container when the alert is about a pod and names one |
 | Summary | What is failing and why, in one or two sentences |
 | Probable root cause | The most probable root cause |
 | Key evidence | Each fact with the evidence section it came from, such as `pod_logs` |

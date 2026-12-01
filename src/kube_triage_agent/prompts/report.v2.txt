@@ -1,0 +1,20 @@
+Now write the triage report for this alert, based on the evidence and the investigation above. Do not call any tool.
+
+Return only a JSON object, with no other text, in exactly this format:
+{
+  "summary": "One or two sentences that describe what is failing and why.",
+  "probable_root_cause": "The most probable root cause, stated with the names from the evidence.",
+  "root_cause_category": "one of the categories listed below",
+  "confidence": "low, medium, or high",
+  "key_evidence": [
+    {"source": "the evidence section name, such as pod_logs", "detail": "the exact fact, log line, or event message"}
+  ],
+  "remediation_steps": ["A concrete step that fixes the root cause."],
+  "suggested_commands": [
+    {"command": "a kubectl command for an operator", "purpose": "what the command checks or fixes"}
+  ]
+}
+
+Root cause categories: $categories
+
+Choose the category that the evidence supports, as the instructions at the start of this conversation describe. Use unknown when the evidence does not identify a root cause. Set the confidence to high only when a log line, event, or status field states the cause directly. In suggested commands, use only resource names that appear in the evidence. The commands are shown to an operator and are never executed.

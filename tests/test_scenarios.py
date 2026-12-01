@@ -6,11 +6,14 @@ from typing import Any
 import pytest
 import yaml
 
+from kube_triage_agent.agent.subject import PLANNED_ALERTS
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = REPO_ROOT / "scenarios"
 ALERT_RULES = REPO_ROOT / "deploy" / "monitoring" / "alert-rules.yaml"
 DEMO_NAMESPACE = "demo"
 REQUIRED_FILES = ("manifest.yaml", "README.md", "expected.yaml")
+WORKLOAD_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet", "Job"})
 SCENARIO_DIRS = sorted(path for path in SCENARIOS_DIR.iterdir() if path.is_dir())
 
 
@@ -67,21 +70,75 @@ def test_expected_result_references_known_names(scenario_dir: Path) -> None:
 
 
 @pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
+def test_expected_result_lists_acceptable_categories_and_key_facts(scenario_dir: Path) -> None:
+    expected = load_yaml(scenario_dir / "expected.yaml")
+    acceptable = expected["acceptable_categories"]
+    facts = expected["key_facts"]
+
+    assert expected["root_cause_category"] in acceptable
+    assert len(acceptable) == len(set(acceptable))
+    assert set(acceptable) <= category_names() - {"unknown"}
+    assert facts
+    assert all(isinstance(fact, str) and fact.strip() for fact in facts)
+
+
+@pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
+def test_key_facts_can_be_observed_in_the_cluster(scenario_dir: Path) -> None:
+    # Every key fact appears in the objects that the scenario creates, so the evidence
+    # tools can find it and a correct report can name it.
+    expected = load_yaml(scenario_dir / "expected.yaml")
+    manifest = (scenario_dir / "manifest.yaml").read_text(encoding="utf-8").lower()
+
+    for fact in expected["key_facts"]:
+        assert fact.lower() in manifest, fact
+
+
+@pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
+def test_readme_lists_the_expected_result(scenario_dir: Path) -> None:
+    expected = load_yaml(scenario_dir / "expected.yaml")
+    readme = (scenario_dir / "README.md").read_text(encoding="utf-8")
+
+    assert f"| Alert | `{expected['alert']}` |" in readme
+    assert f"`{expected['root_cause_category']}`" in readme
+    facts = ", ".join(f"`{fact}`" for fact in expected["key_facts"])
+    assert f"| Key facts | {facts} |" in readme
+    assert f"make scenario NAME={scenario_dir.name}" in readme
+
+
+@pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
 def test_manifest_deploys_expected_workload_into_demo_namespace(scenario_dir: Path) -> None:
     expected = load_yaml(scenario_dir / "expected.yaml")
     documents = load_manifest(scenario_dir)
-    deployments = {doc["metadata"]["name"] for doc in documents if doc["kind"] == "Deployment"}
+    workloads = {doc["metadata"]["name"] for doc in documents if doc["kind"] in WORKLOAD_KINDS}
 
     assert all(doc["metadata"]["namespace"] == DEMO_NAMESPACE for doc in documents)
-    assert expected["workload"] in deployments
+    assert expected["workload"] in workloads
 
 
 @pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
 def test_containers_set_resource_requests_and_memory_limits(scenario_dir: Path) -> None:
-    for doc in load_manifest(scenario_dir):
-        if doc["kind"] != "Deployment":
-            continue
+    workloads = [doc for doc in load_manifest(scenario_dir) if doc["kind"] in WORKLOAD_KINDS]
+
+    assert workloads
+    for doc in workloads:
         for container in doc["spec"]["template"]["spec"]["containers"]:
             resources = container["resources"]
             assert {"cpu", "memory"} <= resources["requests"].keys(), container["name"]
             assert "memory" in resources["limits"], container["name"]
+
+
+@pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
+def test_containers_run_without_root_or_privileges(scenario_dir: Path) -> None:
+    for doc in load_manifest(scenario_dir):
+        if doc["kind"] not in WORKLOAD_KINDS:
+            continue
+        pod = doc["spec"]["template"]["spec"]
+        assert pod["securityContext"]["runAsNonRoot"] is True, doc["metadata"]["name"]
+        for container in pod["containers"]:
+            security = container["securityContext"]
+            assert security["allowPrivilegeEscalation"] is False, container["name"]
+            assert security["capabilities"] == {"drop": ["ALL"]}, container["name"]
+
+
+def test_demo_alerts_have_an_evidence_plan() -> None:
+    assert alert_names() <= PLANNED_ALERTS

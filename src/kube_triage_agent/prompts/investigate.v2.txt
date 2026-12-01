@@ -1,0 +1,11 @@
+Investigate this alert.
+
+Alert:
+$incident
+
+Evidence gathered so far:
+$evidence
+
+If this evidence does not show the root cause, call the available tools to collect more detail, for example the logs of the previous container instance, the rollout history of the Deployment, the warning events of the namespace, the status of a Job, PersistentVolumeClaim, or HorizontalPodAutoscaler, the ready endpoints of a Service that the application connects to, or the events of a node. The tools only read from the cluster. Call only the tools you need.
+
+When you have enough evidence, or when no tool can add more, reply without calling a tool. In that reply, summarize in a few sentences what the evidence shows and the most probable root cause.

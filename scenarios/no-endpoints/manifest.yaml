@@ -1,0 +1,148 @@
+# The pricing-api Service selects pods labeled pricing-api, but the Deployment behind it
+# was renamed to pricing-service and labels its pods pricing-service. The Service matches
+# no pod, so it has no endpoints. checkout-web calls the pricing API through the Service,
+# and its readiness probe fails while the calls fail.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: pricing-api
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: no-endpoints
+spec:
+  selector:
+    app.kubernetes.io/name: pricing-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing-service
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: pricing-service
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: no-endpoints
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pricing-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pricing-service
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: no-endpoints
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pricing-service
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "ok" > /www/healthz
+              echo "pricing-service listening on port 8080"
+              exec httpd -f -p 8080 -h /www
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: www
+              mountPath: /www
+      volumes:
+        - name: www
+          emptyDir:
+            sizeLimit: 1Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-web
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: checkout-web
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: no-endpoints
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: checkout-web
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: no-endpoints
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: checkout-web
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "checkout-web starting with the pricing API at http://pricing-api/healthz"
+              while true
+              do
+                if out=$(wget -q -T 3 -O /dev/null http://pricing-api/healthz 2>&1)
+                then
+                  echo "the pricing API is reachable"
+                else
+                  echo "error: cannot reach the pricing API at http://pricing-api/healthz: ${out}" >&2
+                fi
+                sleep 15
+              done
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://pricing-api/healthz"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

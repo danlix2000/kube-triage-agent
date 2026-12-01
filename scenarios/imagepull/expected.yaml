@@ -1,8 +1,14 @@
 # Expected triage result for the imagepull scenario, used for automated evaluation.
 scenario: imagepull
 namespace: demo
+# The Deployment or Job that fails. Its pod names start with this name.
 workload: frontend
 alert: ContainerImagePullFailing
 root_cause_category: image_not_found
-# Other alerts that fire for the same pod and share the root cause.
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [image_not_found]
+# Facts that the probable root cause of a correct report mentions, matched without regard
+# to case.
+key_facts: ["1.38.99"]
+# Other alerts that the scenario triggers and that share the root cause.
 related_alerts: []

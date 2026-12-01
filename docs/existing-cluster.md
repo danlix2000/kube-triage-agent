@@ -7,9 +7,9 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 ## What you get
 
 - The agent in the `kube-triage` namespace, with a read-only service account that can never read Secrets or change resources.
-- Optionally, a PrometheusRule with the four triage alert rules, labeled `triage: enabled`, with durations suited to production: a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
+- Optionally, a PrometheusRule with the ten triage alert rules, labeled `triage: enabled`, for containers, volume claims, Jobs, autoscalers, Services, and nodes, with durations suited to production: for example, a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
 - Optionally, an AlertmanagerConfig that routes the triage alerts to the agent.
-- Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting`, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload.
+- Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting` for pods, `KubeJobFailed` for Jobs, `KubeHpaMaxedOut` for autoscalers, `KubePersistentVolumeFillingUp` for volume claims, and `KubeNodeNotReady` for nodes, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload. [architecture.md](architecture.md#gather_evidence) lists the evidence for each alert.
 - Reports in the log of the agent and, when you [enable it](#slack), in Slack.
 - A model of your choice: Claude on Amazon Bedrock through EKS Pod Identity, the Anthropic API, or an Ollama endpoint that you already run.
 
@@ -23,7 +23,7 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 | kubectl with access to the cluster | [prerequisites.md](prerequisites.md#kubectl) |
 | Helm 3.8 or later | [prerequisites.md](prerequisites.md#helm) |
 | cluster-admin rights, once | The chart creates a ClusterRole and a ClusterRoleBinding. Creating them needs an identity that may manage cluster-wide RBAC, usually cluster-admin, for the installation and for any upgrade that changes them. |
-| Prometheus with kube-state-metrics | The triage rules use the `kube_pod_*` metrics of kube-state-metrics. The agent queries Prometheus for memory and restart metrics. |
+| Prometheus with kube-state-metrics | The triage rules use the metrics of kube-state-metrics for pods, PersistentVolumeClaims, Jobs, HorizontalPodAutoscalers, Services, EndpointSlices, and nodes. The kube-prometheus-stack collects all of them by default. The agent queries Prometheus for memory and restart metrics. |
 | Alertmanager | Sends the alerts to the agent |
 | Prometheus Operator, optional | Needed for the ServiceMonitor, the PrometheusRule, and the AlertmanagerConfig of the chart. Without it, [Other Prometheus setups](#other-prometheus-setups) shows the plain configuration. |
 | Git, GNU Make, and Docker, to build the image | [prerequisites.md](prerequisites.md#git-and-gnu-make) and [prerequisites.md](prerequisites.md#docker) |
@@ -59,7 +59,7 @@ kubectl get alertmanager --all-namespaces --output jsonpath='{range .items[*]}{.
 
 **AlertmanagerConfig selectors.** An empty `alertmanagerConfigSelector`, `{}`, selects every AlertmanagerConfig. An empty `alertmanagerConfigNamespaceSelector` selects every namespace, while a missing one selects only the namespace of the Alertmanager. The defaults of the kube-prometheus-stack select every AlertmanagerConfig. If your selector has `matchLabels`, set the same labels in `alertmanagerConfig.labels`.
 
-**AlertmanagerConfig matcher strategy.** The operator can add a matcher to the route of an AlertmanagerConfig that limits it to alerts from the namespace of the AlertmanagerConfig itself. In the `kube-triage` namespace, the route of the agent would then only receive alerts about pods in `kube-triage`. Put the AlertmanagerConfig in the namespace of the Alertmanager instead, with `alertmanagerConfig.namespace`, as the [example values](#example-values-file) do. With Prometheus Operator 0.95 and no strategy set, an AlertmanagerConfig in the namespace of the Alertmanager gets no such matcher, while AlertmanagerConfig objects in other namespaces, such as those of other teams, stay limited to their own namespace.
+**AlertmanagerConfig matcher strategy.** The operator can add a matcher to the route of an AlertmanagerConfig that limits it to alerts from the namespace of the AlertmanagerConfig itself. In the `kube-triage` namespace, the route of the agent would then only receive alerts about pods in `kube-triage`. Put the AlertmanagerConfig in the namespace of the Alertmanager instead, with `alertmanagerConfig.namespace`, as the [example values](#example-values-file) do. With Prometheus Operator 0.95 and no strategy set, an AlertmanagerConfig in the namespace of the Alertmanager gets no such matcher, while AlertmanagerConfig objects in other namespaces, such as those of other teams, stay limited to their own namespace. The node alerts carry no namespace label at all, so only a route without such a matcher receives them.
 
 [Verify](#verify) shows the generated route after the installation. Only if it has a matcher for a namespace, set the strategy of the Alertmanager to `OnNamespaceExceptForAlertmanagerNamespace`, which removes the matcher for the namespace of the Alertmanager only. Check that your operator offers it:
 
@@ -107,7 +107,7 @@ helm template kube-triage-agent deploy/helm/kube-triage-agent \
   --show-only templates/prometheusrule.yaml | sed -n '/^spec:/,$p' | sed -e '1d' -e 's/^  //' > kube-triage-rules.yaml
 ```
 
-The file starts with `groups:` and holds the four rules. Add `--set` options for the durations and the namespace matcher of [Production tuning](#production-tuning) to change them. Then add a route and a receiver to the configuration of Alertmanager. Put the route first under `routes`, with `continue: true`, so that the alerts also reach your other receivers:
+The file starts with `groups:` and holds the ten rules. Add `--set` options for the durations and the namespace matcher of [Production tuning](#production-tuning) to change them. Then add a route and a receiver to the configuration of Alertmanager. Put the route first under `routes`, with `continue: true`, so that the alerts also reach your other receivers:
 
 ```yaml
 route:
@@ -493,7 +493,7 @@ kubectl delete namespace kube-triage-test
 
 ## Production tuning
 
-**Alert durations.** `prometheusRule.for` sets how long each condition must hold. Shorter durations report sooner but also fire during rollouts, node drains, and slow image pulls. The defaults are 5 minutes for crash loops, 2 minutes for out-of-memory kills, 10 minutes for image pull failures, and 15 minutes for pods that are not ready. The kube-prometheus-stack uses 15 minutes for `KubePodCrashLooping` and `KubePodNotReady`, and an hour for `KubeContainerWaiting`.
+**Alert durations.** `prometheusRule.for` sets how long each condition must hold. Shorter durations report sooner but also fire during rollouts, node drains, and slow image pulls. The defaults are 5 minutes for crash loops, 2 minutes for out-of-memory kills, 10 minutes for image pull failures, 15 minutes for pods that are not ready, 15 minutes for pending claims, 5 minutes for failed Jobs, 15 minutes for autoscalers at their maximum, 5 minutes for Services without ready endpoints, 10 minutes for nodes that are not ready, and 10 minutes for node pressure. The kube-prometheus-stack uses 15 minutes for `KubePodCrashLooping`, `KubePodNotReady`, `KubeJobFailed`, `KubeHpaMaxedOut`, and `KubeNodeNotReady`, 10 minutes for `KubeNodePressure`, and an hour for `KubeContainerWaiting`.
 
 **Repeats and cooldown.** `alertmanagerConfig.repeatInterval` sets how often Alertmanager sends an alert that keeps firing again, and `config.dedupCooldownMinutes` how long the agent ignores an alert that it has already queued. A persistent incident produces one report when it starts and one more per repeat interval, as long as the repeat interval is longer than the cooldown. The example values send a report at most every 4 hours. [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) shows every case.
 
@@ -522,9 +522,11 @@ prometheusRule:
 alertmanagerConfig:
   matchers:
     - name: alertname
-      value: KubePodCrashLooping|KubePodNotReady|KubeContainerWaiting
+      value: KubePodCrashLooping|KubePodNotReady|KubeContainerWaiting|KubeJobFailed|KubeHpaMaxedOut|KubeNodeNotReady|KubeNodePressure
       matchType: "=~"
 ```
+
+The standard alerts about Jobs, autoscalers, and nodes carry the pod label of kube-state-metrics, and the agent investigates the Job, autoscaler, or node that they name instead, as [architecture.md](architecture.md#gather_evidence) describes. Some standard alerts have no triage rule, such as `KubePersistentVolumeFillingUp` and `KubeDeploymentReplicasMismatch`. Add them to the pattern to have them investigated as well. `KubeDeploymentReplicasMismatch` also fires for every Deployment whose pods fail, so it adds a second report about the Deployment next to the report about its pod.
 
 **Webhook token.** To accept alerts only from Alertmanager, store a token for the agent and for the AlertmanagerConfig and set `alertmanagerConfig.bearerTokenSecret.name`, as [Path D in deployment.md](deployment.md#path-d-an-existing-cluster) shows.
 

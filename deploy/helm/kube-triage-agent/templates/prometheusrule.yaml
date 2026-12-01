@@ -6,7 +6,9 @@
 {{- $for := .Values.prometheusRule.for }}
 {{/*
 The expressions match deploy/monitoring/alert-rules.yaml of the demo, and a test keeps
-them in sync. Only the namespace matcher and the durations differ.
+them in sync. Only the namespace matcher and the durations differ. The node rules take no
+namespace matcher, because nodes are not namespaced and the namespace label of a node
+series names the namespace of kube-state-metrics.
 */}}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -87,4 +89,92 @@ spec:
           annotations:
             summary: Pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} is not ready.
             description: Container {{ "{{ $labels.container }}" }} in pod {{ "{{ $labels.namespace }}/{{ $labels.pod }}" }} has not been ready for more than {{ $for.podNotReady }}.
+
+        - alert: PersistentVolumeClaimPending
+          expr: |
+            max by (namespace, persistentvolumeclaim) (
+              kube_persistentvolumeclaim_status_phase{ {{- include "kube-triage-agent.matchers" (list $ns `phase="Pending"`) -}} } == 1
+              and on (namespace, persistentvolumeclaim)
+              kube_pod_spec_volumes_persistentvolumeclaims_info
+            )
+          for: {{ $for.claimPending }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: PersistentVolumeClaim {{ "{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}" }} is pending.
+            description: PersistentVolumeClaim {{ "{{ $labels.persistentvolumeclaim }}" }} in namespace {{ "{{ $labels.namespace }}" }} is used by a pod and has been pending for more than {{ $for.claimPending }}.
+
+        - alert: JobFailed
+          expr: |
+            max by (namespace, job_name) (
+              kube_job_failed{ {{- include "kube-triage-agent.matchers" (list $ns `condition="true"`) -}} }
+            ) == 1
+          for: {{ $for.jobFailed }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Job {{ "{{ $labels.namespace }}/{{ $labels.job_name }}" }} failed.
+            description: Job {{ "{{ $labels.job_name }}" }} in namespace {{ "{{ $labels.namespace }}" }} has failed for more than {{ $for.jobFailed }}, for example after reaching its backoff limit.
+
+        - alert: HorizontalPodAutoscalerMaxedOut
+          expr: |
+            max by (namespace, horizontalpodautoscaler) (
+              kube_horizontalpodautoscaler_status_current_replicas{ {{- include "kube-triage-agent.matchers" (list $ns) -}} }
+              >= on (namespace, horizontalpodautoscaler)
+              kube_horizontalpodautoscaler_spec_max_replicas
+              and on (namespace, horizontalpodautoscaler)
+              kube_horizontalpodautoscaler_spec_max_replicas != kube_horizontalpodautoscaler_spec_min_replicas
+            )
+          for: {{ $for.autoscalerMaxedOut }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: HorizontalPodAutoscaler {{ "{{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }}" }} runs at its maximum replicas.
+            description: HorizontalPodAutoscaler {{ "{{ $labels.horizontalpodautoscaler }}" }} in namespace {{ "{{ $labels.namespace }}" }} has run at its maximum number of replicas for more than {{ $for.autoscalerMaxedOut }}.
+
+        - alert: ServiceWithoutReadyEndpoints
+          expr: |
+            max by (namespace, service) (
+              kube_service_info{ {{- include "kube-triage-agent.matchers" (list $ns) -}} }
+              unless on (namespace, service)
+              kube_service_spec_type{type="ExternalName"}
+              unless on (namespace, service)
+              label_replace(kube_endpointslice_endpoints{ready="true"}, "service", "$1", "endpointslice", "(.+?)(-[a-z0-9]{5})?")
+            )
+          for: {{ $for.serviceWithoutEndpoints }}
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Service {{ "{{ $labels.namespace }}/{{ $labels.service }}" }} has no ready endpoints.
+            description: Service {{ "{{ $labels.service }}" }} in namespace {{ "{{ $labels.namespace }}" }} has had no ready endpoints for more than {{ $for.serviceWithoutEndpoints }}, so connections to it fail.
+
+        - alert: NodeNotReady
+          expr: |
+            max by (node) (kube_node_status_condition{condition="Ready", status="true"}) == 0
+            and on (node)
+            max by (node) (kube_node_spec_unschedulable) == 0
+          for: {{ $for.nodeNotReady }}
+          labels:
+            severity: critical
+            triage: enabled
+          annotations:
+            summary: Node {{ "{{ $labels.node }}" }} is not ready.
+            description: Node {{ "{{ $labels.node }}" }} has not been ready for more than {{ $for.nodeNotReady }}.
+
+        - alert: NodeUnderPressure
+          expr: |
+            max by (node, condition) (kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure", status="true"}) == 1
+            and on (node)
+            max by (node) (kube_node_spec_unschedulable) == 0
+          for: {{ $for.nodePressure }}
+          labels:
+            severity: warning
+            triage: enabled
+          annotations:
+            summary: Node {{ "{{ $labels.node }}" }} reports {{ "{{ $labels.condition }}" }}.
+            description: Node {{ "{{ $labels.node }}" }} has reported {{ "{{ $labels.condition }}" }} for more than {{ $for.nodePressure }}, so the kubelet may evict pods from it.
 {{- end }}

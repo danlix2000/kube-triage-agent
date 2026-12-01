@@ -43,8 +43,10 @@ echo
 echo "Reads that the evidence tools need:"
 for verb in $READ_VERBS
 do
-    for resource in pods events nodes replicasets.apps deployments.apps \
-        statefulsets.apps daemonsets.apps
+    for resource in pods events nodes persistentvolumeclaims services \
+        replicasets.apps deployments.apps statefulsets.apps daemonsets.apps \
+        jobs.batch cronjobs.batch horizontalpodautoscalers.autoscaling \
+        endpointslices.discovery.k8s.io storageclasses.storage.k8s.io
     do
         expect yes "$verb" "$resource" --all-namespaces
     done
@@ -69,6 +71,8 @@ do
     for resource in pods events nodes namespaces services configmaps secrets \
         serviceaccounts persistentvolumeclaims replicasets.apps deployments.apps \
         statefulsets.apps daemonsets.apps jobs.batch cronjobs.batch \
+        horizontalpodautoscalers.autoscaling endpointslices.discovery.k8s.io \
+        storageclasses.storage.k8s.io \
         roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io \
         clusterroles.rbac.authorization.k8s.io clusterrolebindings.rbac.authorization.k8s.io \
         '*'

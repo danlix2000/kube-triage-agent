@@ -154,9 +154,25 @@ The probes and the metrics endpoint need no token.
 
 ### RBAC
 
-The chart creates a ServiceAccount, a ClusterRole, and a ClusterRoleBinding. The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, ReplicaSets, Deployments, StatefulSets, and DaemonSets, in every namespace. It never includes Secrets. `rbac.readConfigMaps=true` adds read access to ConfigMaps, which the built-in tools do not need.
+The chart creates a ServiceAccount, a ClusterRole, and a ClusterRoleBinding. The ClusterRole allows only `get`, `list`, and `watch`, in every namespace, on the resources that the evidence tools read:
 
-`make rbac-check` impersonates the service account with `kubectl auth can-i` and fails unless the agent can read everything its tools need and cannot read Secrets or ConfigMaps, create, update, patch, or delete any common resource, exec into or evict pods, impersonate, or escalate. It also lists every rule of the service account and fails on any verb other than `get`, `list`, and `watch`, apart from the self reviews that every authenticated user may create.
+| API group | Resources | Read by |
+| --- | --- | --- |
+| core | `pods`, `pods/log`, `events` | The pod status, logs, and events, the failed pods of a Job, and the events of a namespace, a node, a claim, or a Job |
+| core | `nodes` | The node conditions |
+| core | `persistentvolumeclaims` | The PersistentVolumeClaim status |
+| core | `services` | The selector and ports of a Service |
+| `apps` | `replicasets`, `deployments`, `statefulsets`, `daemonsets` | The owner workload and the rollout history |
+| `batch` | `jobs`, `cronjobs` | The Job and CronJob status |
+| `autoscaling` | `horizontalpodautoscalers` | The autoscaler status |
+| `discovery.k8s.io` | `endpointslices` | The ready and not ready endpoints of a Service |
+| `storage.k8s.io` | `storageclasses` | The StorageClass of a claim |
+
+It never includes Secrets. `rbac.readConfigMaps=true` adds read access to ConfigMaps, which the built-in tools do not need.
+
+With `rbac.create=false`, the chart creates neither the ClusterRole nor the binding, and a role that you manage must grant the service account the same rules. A tool whose resource the role does not grant returns a `forbidden` error result, and the investigation continues with the rest of the evidence.
+
+`make rbac-check` impersonates the service account with `kubectl auth can-i` and fails unless the agent can read every resource in the table above and cannot read Secrets or ConfigMaps, create, update, patch, or delete any of these or any other common resource, exec into or evict pods, impersonate, or escalate. It also lists every rule of the service account and fails on any verb other than `get`, `list`, and `watch`, apart from the self reviews that every authenticated user may create. A chart test checks that the ClusterRole grants exactly these resources and that `make rbac-check` covers each of them.
 
 ### Metrics
 

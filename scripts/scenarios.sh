@@ -9,11 +9,11 @@ expected_field() {
 }
 
 list_scenarios() {
-    printf '%-20s %-28s %s\n' "NAME" "EXPECTED ALERT" "ROOT CAUSE CATEGORY"
+    printf '%-20s %-33s %s\n' "NAME" "EXPECTED ALERT" "ROOT CAUSE CATEGORY"
     for dir in scenarios/*/
     do
         name=$(basename "$dir")
-        printf '%-20s %-28s %s\n' "$name" "$(expected_field "$name" alert)" \
+        printf '%-20s %-33s %s\n' "$name" "$(expected_field "$name" alert)" \
             "$(expected_field "$name" root_cause_category)"
     done
     echo
@@ -37,6 +37,13 @@ apply_scenario() {
     fi
 
     require_cluster
+    # An autoscaler reads CPU usage from the metrics API, which metrics-server provides.
+    if grep -q '^kind: HorizontalPodAutoscaler$' "scenarios/${name}/manifest.yaml" \
+        && ! kubectl --context "$KUBE_CONTEXT" get apiservice v1beta1.metrics.k8s.io >/dev/null 2>&1
+    then
+        echo "The ${name} scenario needs metrics-server. Run make metrics-server first." >&2
+        exit 1
+    fi
     kubectl --context "$KUBE_CONTEXT" create namespace "$DEMO_NAMESPACE" --dry-run=client --output yaml \
         | kubectl --context "$KUBE_CONTEXT" apply -f -
     kubectl --context "$KUBE_CONTEXT" apply -f "scenarios/${name}/manifest.yaml"

@@ -1,0 +1,75 @@
+# inventory-sync lists the ConfigMaps of its namespace through the Kubernetes API with
+# the token of its ServiceAccount. No Role grants that ServiceAccount any permission, so
+# the API answers 403 Forbidden and the container exits.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventory-sync
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: inventory-sync
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: permission-denied
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-sync
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: inventory-sync
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: permission-denied
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: inventory-sync
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: inventory-sync
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: permission-denied
+    spec:
+      serviceAccountName: inventory-sync
+      automountServiceAccountToken: true
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inventory-sync
+          image: curlimages/curl:8.23.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              account=/var/run/secrets/kubernetes.io/serviceaccount
+              url=https://kubernetes.default.svc/api/v1/namespaces/demo/configmaps
+              echo "inventory-sync starting, loading the warehouse settings from the ConfigMaps of namespace demo"
+              response=$(curl -sS --cacert "${account}/ca.crt" \
+                -H "Authorization: Bearer $(cat "${account}/token")" \
+                -w '\n%{http_code}' "${url}")
+              code=$(echo "${response}" | tail -n 1)
+              if [ "${code}" != "200" ]
+              then
+                message=$(echo "${response}" | sed -n 's/^ *"message": "\(.*\)",$/\1/p' | sed 's/\\"/"/g')
+                echo "fatal: GET ${url} returned HTTP ${code}: ${message}" >&2
+                exit 1
+              fi
+              echo "loaded the warehouse settings"
+              exec sleep 86400
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

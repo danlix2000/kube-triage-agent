@@ -1,15 +1,28 @@
 # Root cause categories for triage results. Every expected.yaml in this directory uses
-# one of these names as its root_cause_category.
+# one of these names as its root_cause_category. The system prompt of the agent lists each
+# description, so a description states when its category applies.
 categories:
   - name: missing_config
-    description: A required environment variable, ConfigMap key, or configuration file is missing.
+    description: A required environment variable, ConfigMap, ConfigMap key, or configuration file does not exist.
   - name: invalid_config
     description: Configuration is present but holds a value that the application rejects.
   - name: oom
-    description: A container used more memory than its limit and was killed by the kernel.
+    description: A container used more memory than its own limit and was killed with the reason OOMKilled and exit code 137.
   - name: image_not_found
-    description: The container image or tag does not exist in the registry.
+    description: The container image or tag does not exist in the registry, so the pull fails with ErrImagePull or ImagePullBackOff.
   - name: probe_misconfiguration
-    description: A liveness, readiness, or startup probe checks the wrong port, path, or command.
+    description: The application runs, but a liveness, readiness, or startup probe checks a port, path, or command that it does not serve.
+  - name: storage
+    description: A PersistentVolumeClaim stays Pending or cannot be provisioned, its StorageClass does not exist, a volume cannot be attached or mounted, or a volume is full.
+  - name: job_failure
+    description: A Job failed or did not complete, such as after reaching its backoff limit or deadline, and no more specific category explains why.
+  - name: scaling_limit
+    description: A workload cannot get the replicas or resources it needs, because an autoscaler is at its maximum replicas, a quota rejects pods, or no node has enough CPU or memory.
+  - name: dependency_failure
+    description: The application starts, but a service it depends on, such as a database or an API, refuses connections, cannot be resolved, or has no ready endpoints.
+  - name: permission_denied
+    description: A request is denied by RBAC, a missing ServiceAccount, an admission policy, a registry that rejects the credentials, or a cloud IAM policy.
+  - name: node_pressure
+    description: A node is not ready or is low on memory, disk, or process IDs, so its pods are evicted or cannot run.
   - name: unknown
     description: The available evidence does not identify a root cause.

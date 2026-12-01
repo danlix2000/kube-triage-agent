@@ -1,0 +1,68 @@
+# orders-api checks stock with inventory-service before it accepts orders, but the
+# namespace has no inventory-service. Every call fails to resolve the name, and the
+# readiness probe, which makes the same call, keeps orders-api out of service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: orders-api
+    app.kubernetes.io/part-of: kube-triage-scenarios
+    scenario: dependency-failure
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders-api
+        app.kubernetes.io/part-of: kube-triage-scenarios
+        scenario: dependency-failure
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders-api
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              echo "orders-api starting with the inventory API at http://inventory-service:8080/stock"
+              while true
+              do
+                if out=$(wget -q -T 3 -O /dev/null http://inventory-service:8080/stock 2>&1)
+                then
+                  echo "the inventory API is reachable"
+                else
+                  echo "error: cannot check stock with http://inventory-service:8080/stock: ${out}" >&2
+                fi
+                sleep 15
+              done
+          env:
+            - name: INVENTORY_URL
+              value: http://inventory-service:8080/stock
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://inventory-service:8080/stock"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

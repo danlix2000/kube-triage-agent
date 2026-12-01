@@ -1,8 +1,14 @@
 # Expected triage result for the readiness-failure scenario, used for automated evaluation.
 scenario: readiness-failure
 namespace: demo
+# The Deployment or Job that fails. Its pod names start with this name.
 workload: catalog-api
 alert: PodNotReady
 root_cause_category: probe_misconfiguration
-# Other alerts that fire for the same pod and share the root cause.
-related_alerts: []
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [probe_misconfiguration]
+# Facts that the probable root cause of a correct report mentions, matched without regard
+# to case.
+key_facts: ["readiness", "8080"]
+# Other alerts that the scenario triggers and that share the root cause.
+related_alerts: [ServiceWithoutReadyEndpoints]

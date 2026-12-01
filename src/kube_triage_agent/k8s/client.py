@@ -22,6 +22,10 @@ class K8sClients:
 
     core: client.CoreV1Api
     apps: client.AppsV1Api
+    batch: client.BatchV1Api
+    autoscaling: client.AutoscalingV2Api
+    storage: client.StorageV1Api
+    discovery: client.DiscoveryV1Api
     timeout: float = 10.0
 
 
@@ -35,7 +39,7 @@ def resolve_mode(mode: KubeConfigMode) -> KubeConfigMode:
 
 
 def load_clients(settings: Settings) -> K8sClients:
-    """Load credentials as configured and return clients for the core and apps APIs."""
+    """Load credentials as configured and return a client for each API the tools read."""
     configuration = client.Configuration()
     mode = resolve_mode(settings.kube_config_mode)
     try:
@@ -55,5 +59,9 @@ def load_clients(settings: Settings) -> K8sClients:
     return K8sClients(
         core=client.CoreV1Api(api_client),
         apps=client.AppsV1Api(api_client),
+        batch=client.BatchV1Api(api_client),
+        autoscaling=client.AutoscalingV2Api(api_client),
+        storage=client.StorageV1Api(api_client),
+        discovery=client.DiscoveryV1Api(api_client),
         timeout=settings.k8s_timeout_seconds,
     )

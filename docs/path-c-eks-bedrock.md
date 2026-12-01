@@ -86,7 +86,7 @@ The estimate is for `us-east-1` with the defaults. Prices change, and Spot price
 
 That is about USD 5 per day if the cluster keeps running. The first deployment also pulls 1 to 2 GB of images through the NAT gateway, which costs less than USD 0.10.
 
-Bedrock charges per token on top, at the prices on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/): a measured investigation costs about USD 0.01 to 0.02 with the default model. Running all five scenarios in a two hour session costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
+Bedrock charges per token on top, at the prices on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/): a measured investigation costs about USD 0.01 to 0.02 with the default model. Running the five container scenarios, from `crashloop` to `readiness-failure`, in a two hour session costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
 
 ## Commands
 
@@ -198,7 +198,7 @@ kubectl --context kube-triage-aws apply -f scenarios/crashloop/manifest.yaml
 
 kubectl prints `namespace/demo created` and `deployment.apps/payments-api created`. The scenario deploys an app that exits on start because a required environment variable is missing. It only simulates an incident for this demo. With real workloads, the alert rules fire on real failures in the same way.
 
-The `make scenario` targets work only on the kind cluster, so this path applies the manifests with kubectl.
+The `make scenario` targets work only on the kind cluster, so this path applies the manifests with kubectl. Every scenario except `hpa-maxed` works the same way. `hpa-maxed` needs metrics-server, which this cluster does not run.
 
 ### Watch the agent
 

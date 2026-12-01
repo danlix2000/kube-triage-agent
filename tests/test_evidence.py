@@ -8,7 +8,9 @@ from tests.builders import (
     api_error,
     crashloop_pod,
     deployment,
+    make_api,
     make_clients,
+    owner,
     replica_set,
 )
 
@@ -34,12 +36,50 @@ def test_gathers_every_tool_for_a_crash_looping_pod() -> None:
         "Logs of container payments-api (previous instance)",
         "Owner workload",
         "Rollout history",
+        "Services that select the pod",
         "Namespace events",
         "Node conditions",
+        "Node events",
     ]
     log_calls = core.read_namespaced_pod_log.call_args_list
     assert [call.kwargs["previous"] for call in log_calls] == [False, True]
-    assert isinstance(items[-1].result, ToolError)
+    assert isinstance(items[-2].result, ToolError)
+
+
+def test_gathers_the_job_and_volume_claims_of_a_pod() -> None:
+    clients, mocks = make_api()
+    core = mocks.core
+    pod = crashloop_pod("backup-29000000-x7k2p")
+    assert pod.metadata is not None
+    assert pod.spec is not None
+    pod.metadata.owner_references = [owner("Job", "backup-29000000", "uid-job")]
+    pod.spec.volumes = [
+        k8s.V1Volume(
+            name="data",
+            persistent_volume_claim=k8s.V1PersistentVolumeClaimVolumeSource(claim_name="data"),
+        )
+    ]
+    core.read_namespaced_pod.return_value = pod
+    core.list_namespaced_event.return_value = k8s.CoreV1EventList(items=[])
+    core.read_namespaced_pod_log.return_value = "backup failed\n"
+    core.read_node.side_effect = api_error(403, "nodes is forbidden", "Forbidden")
+    core.read_namespaced_persistent_volume_claim.side_effect = api_error(
+        404, "not found", "Not Found"
+    )
+    mocks.batch.read_namespaced_job.return_value = k8s.V1Job(
+        metadata=k8s.V1ObjectMeta(name="backup-29000000", namespace="demo", uid="uid-job"),
+        spec=k8s.V1JobSpec(template=k8s.V1PodTemplateSpec()),
+        status=k8s.V1JobStatus(failed=1),
+    )
+
+    items = gather_pod_evidence(clients, "demo", "backup-29000000-x7k2p", max_chars=4000)
+
+    titles = [item.title for item in items]
+    assert "Job backup-29000000" in titles
+    assert "PersistentVolumeClaim data" in titles
+    assert "Rollout history" not in titles
+    job_call = mocks.batch.read_namespaced_job.call_args
+    assert job_call.args == ("backup-29000000", "demo")
 
 
 def test_gathers_only_pod_independent_tools_when_the_pod_is_gone() -> None:

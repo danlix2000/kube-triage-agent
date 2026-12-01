@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from kubernetes import client as k8s
 from typer.testing import CliRunner
 
 from kube_triage_agent import __version__, cli
@@ -17,8 +18,9 @@ from kube_triage_agent.evidence import EvidenceItem
 from kube_triage_agent.k8s import KubeConfigError
 from kube_triage_agent.k8s.models import PodLogs
 from kube_triage_agent.llm import LLMSettings, create_llm
+from kube_triage_agent.prompts import PROMPT_VERSION
 from kube_triage_agent.results import ErrorKind, ToolError
-from tests.builders import configure_crashloop, make_clients
+from tests.builders import configure_crashloop, job, make_api, make_clients
 
 SERVER_VARIABLES = ("WEBHOOK_TOKEN", "NOTIFIERS", "SLACK_WEBHOOK_URL")
 
@@ -148,7 +150,7 @@ def test_investigate_runs_the_agent_with_the_fake_provider(
     assert "Severity: not provided   Fingerprint:" in result.output
     assert "Category: unknown   Confidence: low" in result.output
     assert "Suggested commands (not executed by the agent)" in result.output
-    assert "using fake/fake with prompt v1" in result.output
+    assert f"using fake/fake with prompt {PROMPT_VERSION}" in result.output
 
 
 def test_investigate_prints_json(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,3 +228,43 @@ def test_the_agent_gets_the_time_limits_of_its_provider(
 
     assert agent.config.time_budget_seconds == expected_budget
     assert agent.config.llm_timeout_seconds == expected_request
+
+
+def test_investigate_with_a_label_investigates_the_object_it_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clients, mocks = make_api()
+    mocks.batch.read_namespaced_job.return_value = job("invoice-export", cron_job=None)
+    mocks.core.list_namespaced_event.return_value = k8s.CoreV1EventList(items=[])
+    monkeypatch.setattr(cli, "load_clients", lambda settings: clients)
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+
+    result = CliRunner().invoke(
+        app,
+        ["investigate", "-n", "demo", "--alert-name", "JobFailed", "-l", "job_name=invoice-export"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Investigating job_name=invoice-export in namespace demo with fake/fake." in (
+        result.output
+    )
+    assert "Triage report: JobFailed on Job demo/invoice-export" in result.output
+    assert mocks.batch.read_namespaced_job.call_args.args == ("invoice-export", "demo")
+    mocks.core.read_namespaced_pod.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["-n", "demo", "-l", "job_name"], "Invalid label 'job_name'. Use KEY=VALUE"),
+        (["-n", "demo", "-l", "=backup"], "Invalid label '=backup'"),
+        (["-n", "demo", "-l", "pod=web-1"], "Set pod with its own option"),
+        (["-p", "web-1"], "A pod needs a namespace"),
+        ([], "Name a pod, a namespace, or a label"),
+    ],
+)
+def test_investigate_rejects_an_incomplete_target(args: list[str], message: str) -> None:
+    result = CliRunner().invoke(app, ["investigate", *args])
+
+    assert result.exit_code == 2
+    assert message in result.output

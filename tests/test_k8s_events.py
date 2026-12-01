@@ -1,11 +1,11 @@
-"""Tests for the pod and namespace event tools."""
+"""Tests for the pod, namespace, and node event tools."""
 
 from datetime import timedelta
 
 from kubernetes import client as k8s
 
-from kube_triage_agent.k8s import get_namespace_events, get_pod_events
-from kube_triage_agent.k8s.models import NamespaceEvents, PodEvents
+from kube_triage_agent.k8s import get_namespace_events, get_node_events, get_pod_events
+from kube_triage_agent.k8s.models import NamespaceEvents, NodeEvents, PodEvents
 from kube_triage_agent.results import ErrorKind, ToolError
 from tests.builders import NOW, api_error, event, make_clients, minutes_ago
 
@@ -119,3 +119,64 @@ def test_get_namespace_events_limits_to_most_recent() -> None:
     assert isinstance(result, NamespaceEvents)
     assert result.total == 10
     assert [e.reason for e in result.events] == ["E7", "E8", "E9"]
+
+
+def test_get_node_events_selects_the_node_in_every_namespace() -> None:
+    clients, core, _ = make_clients(timeout=3.0)
+    core.list_event_for_all_namespaces.return_value = event_list(
+        event("Old", "too old", last_seen=minutes_ago(90), kind="Node", name="worker"),
+        event(
+            "EvictionThresholdMet",
+            "Attempting to reclaim memory",
+            last_seen=minutes_ago(4),
+            kind="Node",
+            name="worker",
+        ),
+        event(
+            "NodeHasInsufficientMemory",
+            "Node worker status is now: NodeHasInsufficientMemory",
+            last_seen=minutes_ago(6),
+            type_="Normal",
+            kind="Node",
+            name="worker",
+        ),
+    )
+
+    result = get_node_events(clients, "worker", now=NOW)
+
+    assert isinstance(result, NodeEvents)
+    assert result.node == "worker"
+    assert result.since == minutes_ago(60)
+    assert [e.reason for e in result.events] == [
+        "NodeHasInsufficientMemory",
+        "EvictionThresholdMet",
+    ]
+    assert result.events[-1].object == "Node/worker"
+    call = core.list_event_for_all_namespaces.call_args
+    assert call.kwargs["field_selector"] == "involvedObject.kind=Node,involvedObject.name=worker"
+    assert call.kwargs["_request_timeout"] == 3.0
+    core.list_namespaced_event.assert_not_called()
+
+
+def test_get_node_events_limits_to_most_recent() -> None:
+    clients, core, _ = make_clients()
+    core.list_event_for_all_namespaces.return_value = event_list(
+        *(event(f"E{i}", "message", last_seen=minutes_ago(20 - i), kind="Node") for i in range(6))
+    )
+
+    result = get_node_events(clients, "worker", limit=2, since=timedelta(minutes=30), now=NOW)
+
+    assert isinstance(result, NodeEvents)
+    assert result.total == 6
+    assert [e.reason for e in result.events] == ["E4", "E5"]
+
+
+def test_get_node_events_returns_error_result() -> None:
+    clients, core, _ = make_clients()
+    core.list_event_for_all_namespaces.side_effect = api_error(403, "forbidden", "Forbidden")
+
+    result = get_node_events(clients, "worker")
+
+    assert isinstance(result, ToolError)
+    assert result.error is ErrorKind.FORBIDDEN
+    assert "Events for node worker" in result.message

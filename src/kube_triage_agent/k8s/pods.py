@@ -71,9 +71,11 @@ def pod_status_from(pod: V1Pod) -> PodStatus:
         for container in spec.containers:
             containers.append(_container_info(container, statuses.get(container.name), False))
 
+    name = (metadata.name if metadata else None) or ""
     return PodStatus(
         namespace=(metadata.namespace if metadata else None) or "",
-        name=(metadata.name if metadata else None) or "",
+        name=name,
+        labels=dict((metadata.labels if metadata else None) or {}),
         phase=status.phase if status else None,
         reason=status.reason if status else None,
         message=status.message if status else None,
@@ -82,9 +84,24 @@ def pod_status_from(pod: V1Pod) -> PodStatus:
         created_at=metadata.creation_timestamp if metadata else None,
         start_time=status.start_time if status else None,
         deletion_requested_at=metadata.deletion_timestamp if metadata else None,
+        persistent_volume_claims=_claim_names(pod, name),
         conditions=conditions_from(status.conditions if status else None),
         containers=containers,
     )
+
+
+def _claim_names(pod: V1Pod, name: str) -> list[str]:
+    """Return the PersistentVolumeClaims that the volumes of a pod use.
+
+    A generic ephemeral volume gets a claim named after the pod and the volume.
+    """
+    claims: list[str] = []
+    for volume in (pod.spec.volumes if pod.spec else None) or []:
+        if volume.persistent_volume_claim is not None:
+            claims.append(volume.persistent_volume_claim.claim_name)
+        elif volume.ephemeral is not None:
+            claims.append(f"{name}-{volume.name}")
+    return claims
 
 
 def _container_info(

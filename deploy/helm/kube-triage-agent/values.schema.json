@@ -120,7 +120,13 @@
             "crashLooping": { "$ref": "#/definitions/duration" },
             "oomKilled": { "$ref": "#/definitions/duration" },
             "imagePullFailing": { "$ref": "#/definitions/duration" },
-            "podNotReady": { "$ref": "#/definitions/duration" }
+            "podNotReady": { "$ref": "#/definitions/duration" },
+            "claimPending": { "$ref": "#/definitions/duration" },
+            "jobFailed": { "$ref": "#/definitions/duration" },
+            "autoscalerMaxedOut": { "$ref": "#/definitions/duration" },
+            "serviceWithoutEndpoints": { "$ref": "#/definitions/duration" },
+            "nodeNotReady": { "$ref": "#/definitions/duration" },
+            "nodePressure": { "$ref": "#/definitions/duration" }
           }
         }
       }

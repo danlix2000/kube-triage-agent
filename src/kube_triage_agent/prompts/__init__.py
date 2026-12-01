@@ -9,7 +9,7 @@ from functools import cache
 from importlib import resources
 from string import Template
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 PROMPT_NAMES = ("system", "investigate", "report", "report_retry")
 
 

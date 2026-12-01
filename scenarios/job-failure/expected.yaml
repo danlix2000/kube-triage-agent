@@ -1,0 +1,14 @@
+# Expected triage result for the job-failure scenario, used for automated evaluation.
+scenario: job-failure
+namespace: demo
+# The Deployment or Job that fails. Its pod names start with this name.
+workload: invoice-export
+alert: JobFailed
+root_cause_category: job_failure
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [job_failure]
+# Facts that the probable root cause of a correct report mentions, matched without regard
+# to case.
+key_facts: ["invoice-export", "negative total"]
+# Other alerts that the scenario triggers and that share the root cause.
+related_alerts: []

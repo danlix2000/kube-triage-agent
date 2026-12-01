@@ -49,7 +49,14 @@ def test_load_clients_uses_kubeconfig_context(monkeypatch: pytest.MonkeyPatch) -
 
     assert calls[0]["context"] == "kind-kube-triage"
     assert clients.timeout == 4
-    assert clients.core.api_client is clients.apps.api_client
+    for api in (
+        clients.apps,
+        clients.batch,
+        clients.autoscaling,
+        clients.storage,
+        clients.discovery,
+    ):
+        assert api.api_client is clients.core.api_client
     retries = clients.core.api_client.configuration.retries
     assert retries is not None
     assert not isinstance(retries, int)

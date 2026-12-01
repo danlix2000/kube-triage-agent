@@ -20,6 +20,7 @@ Set `WORKER_CONCURRENCY` in the ConfigMap to a positive integer, such as `10`, a
 | --- | --- |
 | Alert | `ContainerCrashLooping` |
 | Root cause category | `invalid_config` |
+| Key facts | `WORKER_CONCURRENCY` |
 
 ```sh
 make scenario NAME=bad-config
