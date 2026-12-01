@@ -17,6 +17,7 @@ from kube_triage_agent.evidence import EvidenceItem
 from kube_triage_agent.k8s import KubeConfigError
 from kube_triage_agent.k8s.models import PodLogs
 from kube_triage_agent.llm import LLMSettings, create_llm
+from kube_triage_agent.prompts import PROMPT_VERSION
 from kube_triage_agent.results import ErrorKind, ToolError
 from tests.builders import configure_crashloop, make_clients
 
@@ -148,7 +149,7 @@ def test_investigate_runs_the_agent_with_the_fake_provider(
     assert "Severity: not provided   Fingerprint:" in result.output
     assert "Category: unknown   Confidence: low" in result.output
     assert "Suggested commands (not executed by the agent)" in result.output
-    assert "using fake/fake with prompt v1" in result.output
+    assert f"using fake/fake with prompt {PROMPT_VERSION}" in result.output
 
 
 def test_investigate_prints_json(monkeypatch: pytest.MonkeyPatch) -> None:

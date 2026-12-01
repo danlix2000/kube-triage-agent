@@ -3,6 +3,7 @@
 The tests are skipped when helm is not installed. They never contact a cluster.
 """
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -100,7 +101,14 @@ def test_cluster_role_only_reads_and_never_includes_secrets_or_configmaps() -> N
     assert rules == [
         {
             "apiGroups": [""],
-            "resources": ["pods", "pods/log", "events", "nodes"],
+            "resources": [
+                "pods",
+                "pods/log",
+                "events",
+                "nodes",
+                "persistentvolumeclaims",
+                "services",
+            ],
             "verbs": READ_VERBS,
         },
         {
@@ -108,7 +116,59 @@ def test_cluster_role_only_reads_and_never_includes_secrets_or_configmaps() -> N
             "resources": ["replicasets", "deployments", "statefulsets", "daemonsets"],
             "verbs": READ_VERBS,
         },
+        {"apiGroups": ["batch"], "resources": ["jobs", "cronjobs"], "verbs": READ_VERBS},
+        {
+            "apiGroups": ["autoscaling"],
+            "resources": ["horizontalpodautoscalers"],
+            "verbs": READ_VERBS,
+        },
+        {"apiGroups": ["discovery.k8s.io"], "resources": ["endpointslices"], "verbs": READ_VERBS},
+        {"apiGroups": ["storage.k8s.io"], "resources": ["storageclasses"], "verbs": READ_VERBS},
     ]
+
+
+def test_cluster_role_covers_every_api_that_the_tools_read() -> None:
+    rules = render()["ClusterRole"]["rules"]
+    granted = {
+        (group, resource)
+        for rule in rules
+        for group in rule["apiGroups"]
+        for resource in rule["resources"]
+    }
+
+    # The API group and resource behind each client method that the tools call.
+    needed = {
+        ("", "pods"),
+        ("", "pods/log"),
+        ("", "events"),
+        ("", "nodes"),
+        ("", "persistentvolumeclaims"),
+        ("", "services"),
+        ("apps", "replicasets"),
+        ("apps", "deployments"),
+        ("apps", "statefulsets"),
+        ("apps", "daemonsets"),
+        ("batch", "jobs"),
+        ("batch", "cronjobs"),
+        ("autoscaling", "horizontalpodautoscalers"),
+        ("discovery.k8s.io", "endpointslices"),
+        ("storage.k8s.io", "storageclasses"),
+    }
+    assert needed == granted
+    assert all(rule["verbs"] == READ_VERBS for rule in rules)
+
+
+def test_rbac_check_covers_every_resource_of_the_cluster_role() -> None:
+    script = (REPO / "scripts" / "rbac_check.sh").read_text(encoding="utf-8")
+    reads, _, rest = script.partition("Secrets and ConfigMaps")
+    _, _, writes = rest.partition("Changes to resources")
+
+    for rule in render()["ClusterRole"]["rules"]:
+        group = rule["apiGroups"][0]
+        for resource in rule["resources"]:
+            name = resource.split("/")[0] + (f".{group}" if group else "")
+            assert re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", reads), name
+            assert re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", writes), name
 
 
 def test_configmap_read_access_is_opt_in() -> None:

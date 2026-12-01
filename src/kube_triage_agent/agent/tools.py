@@ -1,7 +1,8 @@
 """Read-only tools that the model can call during the investigation.
 
-Every tool is bound to the namespace of the incident, so the model cannot read other
-namespaces. Tool output is redacted and truncated before the model sees it.
+Every namespaced tool is bound to the namespace of the incident, so the model cannot read
+other namespaces. The node tools read the cluster-scoped node that the model names. Tool
+output is redacted and truncated before the model sees it.
 """
 
 from datetime import timedelta
@@ -11,13 +12,21 @@ from pydantic import BaseModel, Field
 
 from kube_triage_agent.agent.context import ToolContext
 from kube_triage_agent.k8s import (
+    get_autoscaler_status,
+    get_cronjob_status,
+    get_job_status,
     get_namespace_events,
     get_node_conditions,
+    get_node_events,
     get_owner_workload,
     get_pod_events,
     get_pod_logs,
     get_pod_status,
+    get_pvc_status,
     get_rollout_history,
+    get_service_endpoints,
+    list_autoscalers,
+    list_service_endpoints,
 )
 from kube_triage_agent.k8s.pods import MAX_TAIL_LINES
 from kube_triage_agent.results import ErrorKind, ToolError
@@ -54,6 +63,42 @@ class NamespaceEventArgs(BaseModel):
 
 class NodeArgs(BaseModel):
     node: str = Field(description="Name of the node, as shown in the pod status.")
+
+
+class NodeEventArgs(BaseModel):
+    node: str = Field(description="Name of the node, as shown in the pod status.")
+    minutes: int = Field(default=60, ge=1, le=360, description="How far back to look.")
+
+
+class ClaimArgs(BaseModel):
+    pvc: str = Field(
+        description="Name of a PersistentVolumeClaim in the namespace of the alert, as listed "
+        "in the pod status."
+    )
+
+
+class JobArgs(BaseModel):
+    job: str = Field(description="Name of a Job in the namespace of the alert.")
+
+
+class CronJobArgs(BaseModel):
+    cronjob: str = Field(description="Name of a CronJob in the namespace of the alert.")
+
+
+class AutoscalerArgs(BaseModel):
+    autoscaler: str | None = Field(
+        default=None,
+        description="Name of a HorizontalPodAutoscaler. Omit it to list every autoscaler in "
+        "the namespace of the alert.",
+    )
+
+
+class ServiceArgs(BaseModel):
+    service: str | None = Field(
+        default=None,
+        description="Name of a Service. Omit it to list every Service in the namespace of "
+        "the alert with its endpoint counts.",
+    )
 
 
 def build_tools(context: ToolContext) -> list[BaseTool]:
@@ -120,6 +165,30 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
     def node_conditions(node: str) -> str:
         return context.render(get_node_conditions(clients, node))
 
+    def node_events(node: str, minutes: int = 60) -> str:
+        return context.render(get_node_events(clients, node, since=timedelta(minutes=minutes)))
+
+    def pvc_status(pvc: str) -> str:
+        return context.render(get_pvc_status(clients, namespace, pvc))
+
+    def job_status(job: str) -> str:
+        return context.render(
+            get_job_status(clients, namespace, job, max_log_chars=context.max_chars // 4)
+        )
+
+    def cronjob_status(cronjob: str) -> str:
+        return context.render(get_cronjob_status(clients, namespace, cronjob))
+
+    def autoscaler_status(autoscaler: str | None = None) -> str:
+        if autoscaler:
+            return context.render(get_autoscaler_status(clients, namespace, autoscaler))
+        return context.render(list_autoscalers(clients, namespace))
+
+    def service_endpoints(service: str | None = None) -> str:
+        if service:
+            return context.render(get_service_endpoints(clients, namespace, service))
+        return context.render(list_service_endpoints(clients, namespace))
+
     tools: list[BaseTool] = [
         StructuredTool.from_function(
             pod_status,
@@ -165,6 +234,48 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             name="get_node_conditions",
             description="Conditions, pressure flags, and taints of a node.",
             args_schema=NodeArgs,
+        ),
+        StructuredTool.from_function(
+            node_events,
+            name="get_node_events",
+            description="Recent events of a node, such as memory or disk pressure, evictions, "
+            "and readiness changes.",
+            args_schema=NodeEventArgs,
+        ),
+        StructuredTool.from_function(
+            pvc_status,
+            name="get_pvc_status",
+            description="Phase, size, and access modes of a PersistentVolumeClaim, its "
+            "StorageClass, and its events, such as a failed provisioning.",
+            args_schema=ClaimArgs,
+        ),
+        StructuredTool.from_function(
+            job_status,
+            name="get_job_status",
+            description="Progress and conditions of a Job, its events, and its most recent "
+            "failed pods with their exit codes and last log lines.",
+            args_schema=JobArgs,
+        ),
+        StructuredTool.from_function(
+            cronjob_status,
+            name="get_cronjob_status",
+            description="Schedule of a CronJob, when it last ran and succeeded, and its most "
+            "recent Jobs with their results.",
+            args_schema=CronJobArgs,
+        ),
+        StructuredTool.from_function(
+            autoscaler_status,
+            name="get_autoscaler_status",
+            description="Current and desired replicas, replica limits, metrics, and conditions "
+            "of a HorizontalPodAutoscaler.",
+            args_schema=AutoscalerArgs,
+        ),
+        StructuredTool.from_function(
+            service_endpoints,
+            name="get_service_endpoints",
+            description="Selector and ports of a Service and its ready and not ready endpoints, "
+            "for example of a database or an API that the application connects to.",
+            args_schema=ServiceArgs,
         ),
     ]
 

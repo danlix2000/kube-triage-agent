@@ -5,7 +5,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 
-kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, node conditions, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS. To try it, follow the [Quick start](#quick-start), which runs everything on your machine for free.
+kube-triage-agent is an AI agent that investigates Kubernetes alerts on its own. When Prometheus Alertmanager sends it an alert, it gathers the evidence an on-call engineer would look at first (pod status, events, logs, the owning workload, its rollout history, Jobs, autoscalers, volume claims, Service endpoints, node conditions and events, and metrics), lets a language model investigate further with strictly read-only tools, and delivers a root cause analysis with remediation steps to Slack or the console. It never changes the cluster and never reads Secrets. It runs with a free local model through Ollama, or with Claude on Amazon Bedrock, from a laptop kind cluster to Amazon EKS. To try it, follow the [Quick start](#quick-start), which runs everything on your machine for free.
 
 ## Highlights
 
@@ -225,7 +225,7 @@ How to run them depends on the path:
 
 ## Security model
 
-- **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, and workloads. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
+- **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, workloads, Jobs, CronJobs, autoscalers, PersistentVolumeClaims, StorageClasses, Services, and EndpointSlices, as [deployment.md](docs/deployment.md#rbac) lists. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
 - **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets.
 - **No automatic actions.** Suggested commands are text for a human, marked as not executed. Every tool is bound to the namespace of the alert.
 - **Untrusted input stays data.** Log lines and events can be written by anyone who runs a workload. The system prompt tells the model to treat them as data, and the model can only call the read-only tools.

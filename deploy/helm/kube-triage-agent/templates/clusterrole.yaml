@@ -1,7 +1,8 @@
 {{- if .Values.rbac.create }}
 {{/*
 Read-only access to the objects that the evidence tools inspect, in every namespace.
-Secrets are never included. ConfigMaps are included only when rbac.readConfigMaps is set.
+Each rule allows only get, list, and watch. Secrets are never included. ConfigMaps are
+included only when rbac.readConfigMaps is set.
 */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -11,10 +12,22 @@ metadata:
     {{- include "kube-triage-agent.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
-    resources: ["pods", "pods/log", "events", "nodes"]
+    resources: ["pods", "pods/log", "events", "nodes", "persistentvolumeclaims", "services"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources: ["replicasets", "deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
     verbs: ["get", "list", "watch"]
   {{- if .Values.rbac.readConfigMaps }}
   - apiGroups: [""]

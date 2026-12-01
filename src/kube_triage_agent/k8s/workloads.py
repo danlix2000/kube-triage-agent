@@ -27,7 +27,7 @@ CHANGE_CAUSE_ANNOTATION = "kubernetes.io/change-cause"
 DEFAULT_ROLLOUT_LIMIT = 5
 
 
-def _controller(metadata: V1ObjectMeta | None) -> V1OwnerReference | None:
+def controller_reference(metadata: V1ObjectMeta | None) -> V1OwnerReference | None:
     """Return the owner reference that controls an object, if any."""
     owners = (metadata.owner_references if metadata else None) or []
     for owner in owners:
@@ -44,7 +44,7 @@ def _revision(metadata: V1ObjectMeta | None) -> int | None:
         return None
 
 
-def _images(template: V1PodTemplateSpec | None) -> dict[str, str]:
+def template_images(template: V1PodTemplateSpec | None) -> dict[str, str]:
     if template is None or template.spec is None:
         return {}
     return {c.name: c.image or "" for c in template.spec.containers}
@@ -61,7 +61,7 @@ def _deployment_summary(deployment: V1Deployment) -> WorkloadSummary:
         updated_replicas=(status.updated_replicas or 0) if status else None,
         available_replicas=(status.available_replicas or 0) if status else None,
         revision=_revision(deployment.metadata),
-        images=_images(spec.template if spec else None),
+        images=template_images(spec.template if spec else None),
         created_at=deployment.metadata.creation_timestamp if deployment.metadata else None,
         conditions=conditions_from(status.conditions if status else None),
     )
@@ -77,7 +77,7 @@ def _stateful_set_summary(stateful_set: V1StatefulSet) -> WorkloadSummary:
         ready_replicas=(status.ready_replicas or 0) if status else None,
         updated_replicas=(status.updated_replicas or 0) if status else None,
         available_replicas=(status.available_replicas or 0) if status else None,
-        images=_images(spec.template if spec else None),
+        images=template_images(spec.template if spec else None),
         created_at=stateful_set.metadata.creation_timestamp if stateful_set.metadata else None,
         conditions=conditions_from(status.conditions if status else None),
     )
@@ -93,7 +93,7 @@ def _daemon_set_summary(daemon_set: V1DaemonSet) -> WorkloadSummary:
         ready_replicas=status.number_ready if status else None,
         updated_replicas=(status.updated_number_scheduled or 0) if status else None,
         available_replicas=(status.number_available or 0) if status else None,
-        images=_images(spec.template if spec else None),
+        images=template_images(spec.template if spec else None),
         created_at=daemon_set.metadata.creation_timestamp if daemon_set.metadata else None,
         conditions=conditions_from(status.conditions if status else None),
     )
@@ -109,7 +109,7 @@ def get_owner_workload(
     if isinstance(pod, ToolError):
         return pod
 
-    owner = _controller(pod.metadata)
+    owner = controller_reference(pod.metadata)
     if owner is None:
         return OwnerWorkload(namespace=namespace, pod=name, owner_chain=[])
     chain = [f"{owner.kind}/{owner.name}"]
@@ -123,7 +123,7 @@ def get_owner_workload(
         )
         if isinstance(replica_set, ToolError):
             return replica_set
-        rs_owner = _controller(replica_set.metadata)
+        rs_owner = controller_reference(replica_set.metadata)
         if rs_owner is None or rs_owner.kind != "Deployment":
             if rs_owner is not None:
                 chain.append(f"{rs_owner.kind}/{rs_owner.name}")
@@ -256,7 +256,7 @@ def _rollout_revision(replica_set: V1ReplicaSet, current: int | None) -> Rollout
         revision=revision,
         replica_set=(metadata.name if metadata else None) or "",
         current=revision is not None and revision == current,
-        images=_images(replica_set.spec.template if replica_set.spec else None),
+        images=template_images(replica_set.spec.template if replica_set.spec else None),
         created_at=metadata.creation_timestamp if metadata else None,
         change_cause=annotations.get(CHANGE_CAUSE_ANNOTATION),
         desired_replicas=replica_set.spec.replicas if replica_set.spec else None,

@@ -27,6 +27,7 @@ from kube_triage_agent.prometheus import (
     ContainerRestarts,
     PrometheusClient,
 )
+from kube_triage_agent.prompts import PROMPT_VERSION
 from tests.builders import (
     alert,
     api_error,
@@ -149,6 +150,7 @@ def test_gather_evidence_for_oom_adds_node_and_memory() -> None:
         "pod_logs",
         "owner_workload",
         "node_conditions",
+        "node_events",
         "container_memory",
         "container_restarts",
     ]
@@ -222,7 +224,13 @@ def test_gather_evidence_for_kube_pod_not_ready_without_a_container_label() -> N
 
     evidence = state_for(agent, raw_alert)["evidence"]
 
-    assert sources(evidence) == ["pod_status", "pod_events", "pod_logs", "owner_workload"]
+    assert sources(evidence) == [
+        "pod_status",
+        "pod_events",
+        "pod_logs",
+        "owner_workload",
+        "services",
+    ]
     apps.list_namespaced_replica_set.assert_not_called()
 
 
@@ -471,7 +479,8 @@ def test_report_parses_a_valid_reply() -> None:
     assert report.incident.alert_name == "ContainerCrashLooping"
     conversation = script.prompts[0]
     assert "DATABASE_URL is not set" in str(conversation[1].content)
-    assert "missing_config:" in str(conversation[-1].content)
+    assert "- missing_config: A required environment variable" in str(conversation[0].content)
+    assert "missing_config, invalid_config," in str(conversation[-1].content)
     assert "Do not call any tool" in str(conversation[-1].content)
 
 
@@ -680,7 +689,7 @@ def test_run_executes_every_node_and_returns_the_report() -> None:
     assert report.metadata.tool_calls == 1
     assert report.metadata.stop_reason == "model_finished"
     assert report.metadata.llm == "fake/fake"
-    assert report.metadata.prompt_version == "v1"
+    assert report.metadata.prompt_version == PROMPT_VERSION
     # The report continues the investigation conversation instead of starting over.
     investigation, report_conversation = script.prompts[1], script.prompts[2]
     assert report_conversation[: len(investigation)] == investigation
@@ -771,11 +780,12 @@ def test_investigate_stops_when_the_transcript_reaches_its_size_limit() -> None:
     def always_call_a_tool(messages: list[BaseMessage]) -> AIMessage:
         return tool_call("get_pod_status", call_id=f"c{len(messages)}")
 
-    agent, _, _, _ = make_agent(
-        *[always_call_a_tool] * 5, config=AgentConfig(max_transcript_chars=7000)
-    )
+    agent, _, _, _ = make_agent(*[always_call_a_tool] * 5)
+    state = state_for(agent)
+    base_size = sum(len(str(m.content)) for m in agent._base_messages(state))
+    agent.config = AgentConfig(max_transcript_chars=base_size + 3000)
 
-    update = agent.investigate(state_for(agent))
+    update = agent.investigate(state)
 
     assert update["stop_reason"] == "context_limit"
     assert 1 <= update["iterations"] < 5

@@ -29,6 +29,7 @@ from kube_triage_agent.agent.report import (
     connection_hint,
     fallback_report,
     format_categories,
+    format_category_names,
     format_evidence,
     format_incident,
     is_connection_error,
@@ -155,7 +156,7 @@ class TriageAgent:
     def _base_messages(self, state: AgentState) -> list[BaseMessage]:
         """The system prompt and the alert with its evidence, which start every conversation."""
         return [
-            SystemMessage(render_prompt("system")),
+            SystemMessage(render_prompt("system", categories=format_categories())),
             HumanMessage(
                 render_prompt(
                     "investigate",
@@ -283,7 +284,7 @@ class TriageAgent:
         # has already read instead of processing the evidence again. The tools stay bound
         # because they are part of the prompt prefix, but the prompt asks for no tool calls.
         messages = list(state.get("messages") or self._base_messages(state))
-        messages.append(HumanMessage(render_prompt("report", categories=format_categories())))
+        messages.append(HumanMessage(render_prompt("report", categories=format_category_names())))
         model = self.llm.model.bind_tools(build_tools(self._context(incident)))
 
         draft: ReportDraft | None = None

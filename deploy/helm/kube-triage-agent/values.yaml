@@ -23,7 +23,9 @@ serviceAccount:
 
 rbac:
   # Create the ClusterRole and ClusterRoleBinding. The role allows only get, list, and
-  # watch on pods, pod logs, events, nodes, and workloads. It never includes Secrets.
+  # watch on pods, pod logs, events, nodes, workloads, Jobs, CronJobs, autoscalers,
+  # PersistentVolumeClaims, StorageClasses, Services, and EndpointSlices. It never
+  # includes Secrets.
   create: true
   # Also allow get, list, and watch on ConfigMaps. Off by default.
   readConfigMaps: false

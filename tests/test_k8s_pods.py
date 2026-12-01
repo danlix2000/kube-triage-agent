@@ -298,3 +298,34 @@ def test_get_pod_logs_reports_logs_removed_by_the_kubelet() -> None:
     assert isinstance(logs, ToolError)
     assert logs.error is ErrorKind.NOT_FOUND
     assert "previous log is no longer available on the node" in logs.message
+
+
+def test_get_pod_status_lists_labels_and_volume_claims() -> None:
+    clients, core, _ = make_clients()
+    pod = crashloop_pod("db-0")
+    assert pod.spec is not None
+    pod.spec.volumes = [
+        k8s.V1Volume(
+            name="data",
+            persistent_volume_claim=k8s.V1PersistentVolumeClaimVolumeSource(claim_name="data-db-0"),
+        ),
+        k8s.V1Volume(
+            name="scratch",
+            ephemeral=k8s.V1EphemeralVolumeSource(
+                volume_claim_template=k8s.V1PersistentVolumeClaimTemplate(
+                    spec=k8s.V1PersistentVolumeClaimSpec(access_modes=["ReadWriteOnce"])
+                )
+            ),
+        ),
+        k8s.V1Volume(name="config", config_map=k8s.V1ConfigMapVolumeSource(name="db-config")),
+    ]
+    core.read_namespaced_pod.return_value = pod
+
+    status = get_pod_status(clients, "demo", "db-0")
+
+    assert isinstance(status, PodStatus)
+    assert status.labels == {
+        "app.kubernetes.io/name": "payments-api",
+        "pod-template-hash": "7fd767d755",
+    }
+    assert status.persistent_volume_claims == ["data-db-0", "db-0-scratch"]

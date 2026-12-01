@@ -16,22 +16,60 @@ class RootCauseCategory(StrEnum):
     OOM = "oom"
     IMAGE_NOT_FOUND = "image_not_found"
     PROBE_MISCONFIGURATION = "probe_misconfiguration"
+    STORAGE = "storage"
+    JOB_FAILURE = "job_failure"
+    SCALING_LIMIT = "scaling_limit"
+    DEPENDENCY_FAILURE = "dependency_failure"
+    PERMISSION_DENIED = "permission_denied"
+    NODE_PRESSURE = "node_pressure"
     UNKNOWN = "unknown"
 
 
+# When each category applies. The system prompt lists these descriptions, so they name the
+# evidence that identifies each category.
 CATEGORY_DESCRIPTIONS = {
     RootCauseCategory.MISSING_CONFIG: (
-        "A required environment variable, ConfigMap key, or configuration file is missing."
+        "A required environment variable, ConfigMap, ConfigMap key, or configuration file "
+        "does not exist."
     ),
     RootCauseCategory.INVALID_CONFIG: (
         "Configuration is present but holds a value that the application rejects."
     ),
     RootCauseCategory.OOM: (
-        "A container used more memory than its limit and was killed by the kernel."
+        "A container used more memory than its own limit and was killed with the reason "
+        "OOMKilled and exit code 137."
     ),
-    RootCauseCategory.IMAGE_NOT_FOUND: "The container image or tag does not exist in the registry.",
+    RootCauseCategory.IMAGE_NOT_FOUND: (
+        "The container image or tag does not exist in the registry, so the pull fails with "
+        "ErrImagePull or ImagePullBackOff."
+    ),
     RootCauseCategory.PROBE_MISCONFIGURATION: (
-        "A liveness, readiness, or startup probe checks the wrong port, path, or command."
+        "The application runs, but a liveness, readiness, or startup probe checks a port, "
+        "path, or command that it does not serve."
+    ),
+    RootCauseCategory.STORAGE: (
+        "A PersistentVolumeClaim stays Pending or cannot be provisioned, its StorageClass "
+        "does not exist, a volume cannot be attached or mounted, or a volume is full."
+    ),
+    RootCauseCategory.JOB_FAILURE: (
+        "A Job failed or did not complete, such as after reaching its backoff limit or "
+        "deadline, and no more specific category explains why."
+    ),
+    RootCauseCategory.SCALING_LIMIT: (
+        "A workload cannot get the replicas or resources it needs, because an autoscaler is "
+        "at its maximum replicas, a quota rejects pods, or no node has enough CPU or memory."
+    ),
+    RootCauseCategory.DEPENDENCY_FAILURE: (
+        "The application starts, but a service it depends on, such as a database or an API, "
+        "refuses connections, cannot be resolved, or has no ready endpoints."
+    ),
+    RootCauseCategory.PERMISSION_DENIED: (
+        "A request is denied by RBAC, a missing ServiceAccount, an admission policy, a "
+        "registry that rejects the credentials, or a cloud IAM policy."
+    ),
+    RootCauseCategory.NODE_PRESSURE: (
+        "A node is not ready or is low on memory, disk, or process IDs, so its pods are "
+        "evicted or cannot run."
     ),
     RootCauseCategory.UNKNOWN: "The available evidence does not identify a root cause.",
 }

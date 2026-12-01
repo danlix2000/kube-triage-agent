@@ -9,7 +9,7 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 - The agent in the `kube-triage` namespace, with a read-only service account that can never read Secrets or change resources.
 - Optionally, a PrometheusRule with the four triage alert rules, labeled `triage: enabled`, with durations suited to production: a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
 - Optionally, an AlertmanagerConfig that routes the triage alerts to the agent.
-- Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting`, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload.
+- Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting` for pods, `KubeJobFailed` for Jobs, `KubeHpaMaxedOut` for autoscalers, `KubePersistentVolumeFillingUp` for volume claims, and `KubeNodeNotReady` for nodes, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload. [architecture.md](architecture.md#gather_evidence) lists the evidence for each alert.
 - Reports in the log of the agent and, when you [enable it](#slack), in Slack.
 - A model of your choice: Claude on Amazon Bedrock through EKS Pod Identity, the Anthropic API, or an Ollama endpoint that you already run.
 
@@ -525,6 +525,8 @@ alertmanagerConfig:
       value: KubePodCrashLooping|KubePodNotReady|KubeContainerWaiting
       matchType: "=~"
 ```
+
+The triage rules of the chart cover only pods, so the standard alerts about other objects do not duplicate them. Add those alerts to the pattern to have them investigated as well, such as `KubeJobFailed`, `KubeHpaMaxedOut`, `KubePersistentVolumeFillingUp`, or `KubeDeploymentReplicasMismatch`. [architecture.md](architecture.md#gather_evidence) lists every alert that gets evidence of its own object.
 
 **Webhook token.** To accept alerts only from Alertmanager, store a token for the agent and for the AlertmanagerConfig and set `alertmanagerConfig.bearerTokenSecret.name`, as [Path D in deployment.md](deployment.md#path-d-an-existing-cluster) shows.
 

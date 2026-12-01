@@ -1,7 +1,9 @@
 """Compact models returned by the Kubernetes evidence tools.
 
 The models keep only the fields that help explain a failure. Environment variables are
-listed by name and source only, so their values never leave the cluster.
+listed by name and source only, so their values never leave the cluster. A lookup that
+supplements a result, such as the StorageClass of a claim, holds a ToolError when it
+fails, so that the rest of the result is still returned.
 """
 
 from collections.abc import Iterable
@@ -9,6 +11,8 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+
+from kube_triage_agent.results import ToolError
 
 
 class CompactModel(BaseModel):
@@ -115,6 +119,7 @@ class PodStatus(CompactModel):
 
     namespace: str
     name: str
+    labels: dict[str, str] = {}
     phase: str | None = None
     reason: str | None = None
     message: str | None = None
@@ -123,6 +128,7 @@ class PodStatus(CompactModel):
     created_at: datetime | None = None
     start_time: datetime | None = None
     deletion_requested_at: datetime | None = None
+    persistent_volume_claims: list[str] = []
     conditions: list[Condition] = []
     containers: list[ContainerInfo] = []
 
@@ -151,6 +157,13 @@ class NamespaceEvents(CompactModel):
     namespace: str
     since: datetime
     warnings_only: bool
+    total: int
+    events: list[Event]
+
+
+class NodeEvents(CompactModel):
+    node: str
+    since: datetime
     total: int
     events: list[Event]
 
@@ -221,3 +234,175 @@ class NodeConditions(CompactModel):
     allocatable: dict[str, str] = {}
     kubelet_version: str | None = None
     conditions: list[Condition] = []
+
+
+class StorageClassSummary(CompactModel):
+    """The provisioner and the binding rules of a StorageClass."""
+
+    name: str
+    provisioner: str
+    is_default: bool = False
+    reclaim_policy: str | None = None
+    volume_binding_mode: str | None = None
+    allow_volume_expansion: bool | None = None
+
+
+class PersistentVolumeClaimStatus(CompactModel):
+    """A PersistentVolumeClaim, its StorageClass, and the events about it."""
+
+    namespace: str
+    name: str
+    phase: str | None = None
+    storage_class: str | None = None
+    volume_name: str | None = None
+    volume_mode: str | None = None
+    access_modes: list[str] = []
+    requested: str | None = None
+    capacity: str | None = None
+    created_at: datetime | None = None
+    conditions: list[Condition] = []
+    storage_class_details: StorageClassSummary | ToolError | None = None
+    events: list[Event] | ToolError = []
+
+
+class JobPod(CompactModel):
+    """A failed pod of a Job with its container states and the last lines of its logs."""
+
+    name: str
+    phase: str | None = None
+    reason: str | None = None
+    message: str | None = None
+    node_name: str | None = None
+    created_at: datetime | None = None
+    containers: list[ContainerInfo] = []
+    logs: list[PodLogs | ToolError] = []
+
+
+class JobStatus(CompactModel):
+    """Progress and conditions of a Job, with its most recent failed pods."""
+
+    namespace: str
+    name: str
+    owner: str | None = None
+    created_at: datetime | None = None
+    start_time: datetime | None = None
+    completion_time: datetime | None = None
+    suspended: bool = False
+    completions: int | None = None
+    parallelism: int | None = None
+    backoff_limit: int | None = None
+    active_deadline_seconds: int | None = None
+    active: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    images: dict[str, str] = {}
+    conditions: list[Condition] = []
+    failed_pods_total: int = 0
+    failed_pods: list[JobPod] | ToolError = []
+    events: list[Event] | ToolError = []
+
+
+JobRunState = Literal["running", "complete", "failed", "suspended", "pending"]
+
+
+class JobRun(CompactModel):
+    """One Job that a CronJob created."""
+
+    name: str
+    state: JobRunState
+    reason: str | None = None
+    created_at: datetime | None = None
+    completion_time: datetime | None = None
+    active: int = 0
+    succeeded: int = 0
+    failed: int = 0
+
+
+class CronJobStatus(CompactModel):
+    """Schedule and history of a CronJob, newest Job first."""
+
+    namespace: str
+    name: str
+    schedule: str
+    time_zone: str | None = None
+    suspended: bool = False
+    concurrency_policy: str | None = None
+    starting_deadline_seconds: int | None = None
+    last_schedule_time: datetime | None = None
+    last_successful_time: datetime | None = None
+    active_jobs: list[str] = []
+    recent_jobs: list[JobRun] | ToolError = []
+
+
+class AutoscalerMetric(CompactModel):
+    """One metric of a HorizontalPodAutoscaler, with its target and its current value."""
+
+    type: str
+    name: str
+    target: str | None = None
+    current: str | None = None
+
+
+class AutoscalerStatus(CompactModel):
+    """Replica counts, metrics, and conditions of a HorizontalPodAutoscaler."""
+
+    namespace: str
+    name: str
+    scale_target: str
+    min_replicas: int | None = None
+    max_replicas: int
+    current_replicas: int | None = None
+    desired_replicas: int | None = None
+    at_max_replicas: bool = False
+    last_scale_time: datetime | None = None
+    metrics: list[AutoscalerMetric] = []
+    conditions: list[Condition] = []
+
+
+class AutoscalerList(CompactModel):
+    namespace: str
+    scale_target: str | None = None
+    total: int
+    autoscalers: list[AutoscalerStatus]
+
+
+class ServicePortInfo(CompactModel):
+    name: str | None = None
+    port: int
+    target_port: int | str | None = None
+    protocol: str | None = None
+
+
+class ServiceEndpoint(CompactModel):
+    """One endpoint of a Service and whether it receives traffic."""
+
+    target: str | None = None
+    node_name: str | None = None
+    ready: bool
+    serving: bool
+    terminating: bool
+
+
+class ServiceEndpoints(CompactModel):
+    """The selector and ports of a Service and the readiness of its endpoints."""
+
+    namespace: str
+    name: str
+    type: str | None = None
+    selector: dict[str, str] = {}
+    external_name: str | None = None
+    ports: list[ServicePortInfo] = []
+    endpoint_ports: list[str] = []
+    ready_endpoints: int = 0
+    not_ready_endpoints: int = 0
+    terminating_endpoints: int = 0
+    # Left out when Services are listed, to keep the list compact.
+    endpoints: list[ServiceEndpoint] | None = None
+
+
+class ServiceEndpointsList(CompactModel):
+    """Services with their endpoint counts, Services without ready endpoints first."""
+
+    namespace: str
+    total: int
+    services: list[ServiceEndpoints]

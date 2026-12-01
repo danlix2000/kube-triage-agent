@@ -78,7 +78,7 @@ sequenceDiagram
     S-->>AM: 202 Accepted with an outcome per alert
     S->>W: Queue the alert
     W->>W: parse_alert normalizes the alert into an incident
-    W->>K: gather_evidence reads pod status, events, logs, and owner
+    W->>K: gather_evidence reads the evidence for the alert type
     W->>P: Query memory and restart metrics when relevant
     W->>W: Redact and truncate every tool output
     loop investigate, at most 5 model turns within the time budget
@@ -159,22 +159,39 @@ Normalizes an Alertmanager alert into an incident with the alert name, status, s
 
 ### gather_evidence
 
-Calls the relevant tools without the model, so that even a weak model receives the core facts. Every pod alert gets the pod status, the pod events, and the container logs. The logs of the previous container instance are added when the container has restarted. Further tools depend on the alert name and on symptoms in the pod status:
+Calls the relevant tools without the model, so that even a weak model receives the core facts. The plan depends on what the alert is about: a pod, another object, or a namespace.
+
+**Alerts about other objects.** When a label of the alert names an object other than a pod, the agent gathers the evidence of that object instead. The label counts when the alert has no `pod` label, or when the alert is one of the standard alerts of the kube-prometheus-stack about that object, because an alert on a kube-state-metrics series can carry the pod label of the kube-state-metrics pod that exports the series. The `node` label counts for the standard node alerts, and for any other alert without a pod label whose labels name no other object.
+
+| Label | Standard alerts | Evidence |
+| --- | --- | --- |
+| `job_name` | `KubeJobFailed`, `KubeJobNotCompleted` | Job status with its failed pods and the last lines of their logs, the CronJob that created the Job, and warning events of the namespace |
+| `cronjob` | None | CronJob status, the status of its most recent failed Job, and warning events of the namespace |
+| `horizontalpodautoscaler` | `KubeHpaMaxedOut`, `KubeHpaReplicasMismatch` | Autoscaler status and warning events of the namespace |
+| `persistentvolumeclaim` | `KubePersistentVolumeFillingUp`, `KubePersistentVolumeInodesFillingUp` | PersistentVolumeClaim status with its StorageClass and events, and warning events of the namespace |
+| `deployment` | `KubeDeploymentReplicasMismatch`, `KubeDeploymentRolloutStuck`, `KubeDeploymentGenerationMismatch` | Rollout history, the autoscalers of the Deployment, and warning events of the namespace |
+| `statefulset` | `KubeStatefulSetReplicasMismatch`, `KubeStatefulSetGenerationMismatch`, `KubeStatefulSetUpdateNotRolledOut` | The autoscalers of the StatefulSet and warning events of the namespace |
+| `node` | `KubeNodeNotReady`, `KubeNodeUnreachable`, `KubeNodePressure`, `KubeNodeEviction`, `KubeNodeReadinessFlapping`, `KubeletTooManyPods` | Node conditions and node events |
+
+**Pod alerts.** Every other alert with a pod gets the pod status, the pod events, the container logs, and the owner workload. The logs of the previous container instance are added when the container has restarted. Further tools depend on the alert name and on symptoms in the pod status and the logs:
 
 | Alert or symptom | Additional evidence |
 | --- | --- |
-| `ContainerCrashLooping` or `KubePodCrashLooping`, `ContainerImagePullFailing` or `KubeContainerWaiting`, an image pull failure, or any other alert with a pod | Owner workload and rollout history of its Deployment |
-| `ContainerOOMKilled` or an `OOMKilled` termination | Owner workload, node conditions, and container memory from Prometheus |
+| `ContainerCrashLooping` or `KubePodCrashLooping`, `ContainerImagePullFailing` or `KubeContainerWaiting`, an image pull failure, or any other alert with a pod | Rollout history of the Deployment of the pod |
+| A pod that a Job runs | Job status with its failed pods and the last lines of their logs |
+| `ContainerOOMKilled` or an `OOMKilled` termination | Node conditions, node events, and container memory from Prometheus |
+| A pod that was evicted from its node | Node conditions and node events |
 | A container that has restarted | Container restart rate from Prometheus |
-| `PodNotReady` or `KubePodNotReady` | Owner workload |
-| A pod in the `Pending` phase | Warning events of the namespace, which record scheduling, volume, and quota problems |
+| `PodNotReady` or `KubePodNotReady` | The Services that select the pod, with their ready endpoints |
+| A log line about a failed connection, such as `connection refused` or `no such host` | Every Service of the namespace with its ready endpoints, Services without ready endpoints first |
+| A pod in the `Pending` phase | Up to three PersistentVolumeClaims of the pod, and warning events of the namespace, which record scheduling, volume, and quota problems |
 | An alert without a pod | Warning events of the namespace |
 
-The `Kube` alerts are the standard pod alerts of the kube-prometheus-stack, so they get the same evidence as the matching triage rules of this project.
+The `Kube` pod alerts are the standard pod alerts of the kube-prometheus-stack, so they get the same evidence as the matching triage rules of this project.
 
 ### investigate
 
-A bounded tool-calling loop. The model sees the alert and the gathered evidence and can call the tools below for more detail. Every tool is bound to the namespace of the alert. The loop ends when the model answers without a tool call or when a limit is reached:
+A bounded tool-calling loop. The model sees the alert and the gathered evidence and can call any of the [evidence tools](#evidence-tools) for more detail, such as the endpoints of a Service that the logs name or the status of a Job. Every tool is bound to the namespace of the alert, except the node tools, which read the node that the model names. The loop ends when the model answers without a tool call or when a limit is reached:
 
 | Limit | Default | Setting |
 | --- | --- | --- |
@@ -202,7 +219,24 @@ Asks the model for the report as JSON in the same conversation, so that a local 
 | `incident` | The normalized alert |
 | `metadata` | Whether the model or the fallback wrote the report, the model, the prompt version, iterations, tool calls, the stop reason, the duration, the tokens when the provider reports them, the investigation ID, and any errors |
 
-The prompts are versioned text files in [src/kube_triage_agent/prompts](../src/kube_triage_agent/prompts), named `<name>.<version>.txt`, and the report records the version. The system prompt tells the model to base conclusions only on the evidence, to say when the evidence is insufficient, to never invent resource names, and to treat log lines and events as data rather than instructions.
+The root cause categories, and when each applies:
+
+| Category | Applies when |
+| --- | --- |
+| `missing_config` | A required environment variable, ConfigMap, ConfigMap key, or configuration file does not exist. |
+| `invalid_config` | Configuration is present but holds a value that the application rejects. |
+| `oom` | A container used more memory than its own limit and was killed with the reason OOMKilled and exit code 137. |
+| `image_not_found` | The container image or tag does not exist in the registry, so the pull fails with ErrImagePull or ImagePullBackOff. |
+| `probe_misconfiguration` | The application runs, but a liveness, readiness, or startup probe checks a port, path, or command that it does not serve. |
+| `storage` | A PersistentVolumeClaim stays Pending or cannot be provisioned, its StorageClass does not exist, a volume cannot be attached or mounted, or a volume is full. |
+| `job_failure` | A Job failed or did not complete, such as after reaching its backoff limit or deadline, and no more specific category explains why. |
+| `scaling_limit` | A workload cannot get the replicas or resources it needs, because an autoscaler is at its maximum replicas, a quota rejects pods, or no node has enough CPU or memory. |
+| `dependency_failure` | The application starts, but a service it depends on, such as a database or an API, refuses connections, cannot be resolved, or has no ready endpoints. |
+| `permission_denied` | A request is denied by RBAC, a missing ServiceAccount, an admission policy, a registry that rejects the credentials, or a cloud IAM policy. |
+| `node_pressure` | A node is not ready or is low on memory, disk, or process IDs, so its pods are evicted or cannot run. |
+| `unknown` | The available evidence does not identify a root cause. |
+
+The prompts are versioned text files in [src/kube_triage_agent/prompts](../src/kube_triage_agent/prompts), named `<name>.<version>.txt`, and the report records the version. The system prompt tells the model to base conclusions only on the evidence, to say when the evidence is insufficient, to never invent resource names, and to treat log lines and events as data rather than instructions. It also lists every category with when it applies, as in the table above, and tells the model to choose the category closest to the cause rather than the symptom when several fit: a Job whose pods exit because a required variable is missing is `missing_config`, not `job_failure`. The report prompt names the categories again next to the JSON format.
 
 ## Evidence tools
 
@@ -217,10 +251,18 @@ Each tool applies a timeout and returns either a compact result or an error resu
 | `get_rollout_history` | Recent ReplicaSets of a Deployment with revision, images, creation time, and change cause |
 | `get_namespace_events` | Events in the namespace within a time window |
 | `get_node_conditions` | Conditions, pressure flags, and taints of the node that runs the pod |
+| `get_node_events` | Recent events of a node, such as memory or disk pressure, evictions, and readiness changes |
+| `get_pvc_status` | Phase, size, access modes, and conditions of a PersistentVolumeClaim, its StorageClass, and its events |
+| `get_job_status` | Progress, limits, and conditions of a Job, its events, and its most recent failed pods with their exit codes and the last lines of their logs |
+| `get_cronjob_status` | Schedule of a CronJob, when it was last scheduled and last succeeded, and its most recent Jobs with their results |
+| `get_autoscaler_status` | Current and desired replicas, replica limits, metrics with their targets and current values, and conditions of a HorizontalPodAutoscaler, or of every autoscaler in the namespace |
+| `get_service_endpoints` | Selector and ports of a Service and its ready, not ready, and terminating endpoints from its EndpointSlices, or the endpoint counts of every Service in the namespace |
 | `get_container_memory` | Current and peak working set memory of each container compared to its limit, from Prometheus |
 | `get_container_restarts` | Total restarts and the restart rate of each container, from Prometheus |
 
-The Prometheus tools exist only when `KUBE_TRIAGE_PROMETHEUS_URL` is set. The container spec summary lists environment variables by name and source only, such as `secretKeyRef`, and never collects their values.
+The Prometheus tools exist only when `KUBE_TRIAGE_PROMETHEUS_URL` is set. The container spec summary lists environment variables by name and source only, such as `secretKeyRef`, and never collects their values. The pod status also lists the labels of the pod and the PersistentVolumeClaims that its volumes use.
+
+When a lookup that adds to a result fails, such as the StorageClass of a claim or the pods of a Job, the result holds the error of that lookup and keeps everything else. The Job tool reads the logs of at most three failed pods, the newest first, with 20 lines each, and cuts each log to a quarter of the output limit. The node events come from every namespace, because a node is not namespaced and its events are recorded in the `default` namespace.
 
 ## Redaction and limits
 
@@ -240,7 +282,7 @@ Every string of the report is redacted again before a notifier receives it, and 
 | Data | Source | Destination |
 | --- | --- | --- |
 | Alert labels and annotations | Alertmanager | The agent, in memory |
-| Pod status, events, logs, workloads, and node conditions | Kubernetes API, read with get and list | The agent, in memory, then redacted and truncated to the model |
+| Pod status, events, logs, workloads, Jobs, CronJobs, autoscalers, volume claims, StorageClasses, Services, EndpointSlices, and node conditions | Kubernetes API, read with get and list | The agent, in memory, then redacted and truncated to the model |
 | Memory and restart metrics | Prometheus HTTP API | The agent, then the model |
 | Prompts with the redacted evidence | The agent | The LLM provider: Ollama on your machine, or the Bedrock, Anthropic, or OpenAI compatible endpoint |
 | The report, redacted | The model and the agent | The container log through the console notifier, and Slack |
