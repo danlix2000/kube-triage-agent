@@ -48,7 +48,7 @@ flowchart LR
 
 | Component | Code | Responsibility |
 | --- | --- | --- |
-| CLI | [cli.py](../src/kube_triage_agent/cli.py) | The `kube-triage` command: `serve`, `investigate`, `inspect`, and `version` |
+| CLI | [cli.py](../src/kube_triage_agent/cli.py) | The `kube-triage` command: `serve`, `investigate`, `inspect`, `eval`, and `version` |
 | Webhook server | [server.py](../src/kube_triage_agent/server.py) | Validates Alertmanager payloads, deduplicates alerts, queues them, runs the workers, and exposes probes and metrics |
 | Agent | [agent/](../src/kube_triage_agent/agent) | The LangGraph graph, the deterministic evidence plan, the tools that the model may call, the report parser, and the fallback report |
 | Kubernetes tools | [k8s/](../src/kube_triage_agent/k8s) | Read-only calls through the official Kubernetes Python client, each returning a compact model or an error result |
@@ -58,6 +58,7 @@ flowchart LR
 | Prompts | [prompts/](../src/kube_triage_agent/prompts) | Versioned prompt templates |
 | Notifiers | [notify/](../src/kube_triage_agent/notify) | Console and Slack delivery of the report |
 | Logging | [logs.py](../src/kube_triage_agent/logs.py) | JSON log lines with the investigation ID on every line |
+| Evaluation | [evaluation/](../src/kube_triage_agent/evaluation) | `kube-triage eval`: applies each scenario with kubectl, waits for its failure, runs the agent graph with each model, scores the reports, and writes the results, as [evaluation.md](evaluation.md) describes |
 
 ## Sequence of an investigation
 

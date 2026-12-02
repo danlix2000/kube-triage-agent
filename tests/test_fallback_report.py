@@ -173,3 +173,32 @@ def test_service_alert_fallback_shows_a_selector_that_matches_no_pod() -> None:
     assert [c.command for c in report.suggested_commands] == [
         "kubectl describe service pricing-api -n demo"
     ]
+
+
+def test_service_alert_fallback_describes_each_selector_key_in_its_own_sentence() -> None:
+    clients, mocks = make_api()
+    mocks.core.read_namespaced_service.return_value = service(
+        "pricing-api", selector={"app": "pricing-api", "tier": "backend"}
+    )
+    mocks.core.list_namespaced_pod.side_effect = [
+        k8s.V1PodList(items=[]),
+        k8s.V1PodList(
+            items=[
+                k8s.V1Pod(
+                    metadata=k8s.V1ObjectMeta(
+                        name="pricing-service-1",
+                        labels={"app": "pricing-service", "tier": "backend"},
+                    )
+                )
+            ]
+        ),
+    ]
+    mocks.core.list_namespaced_event.return_value = k8s.CoreV1EventList(items=[])
+
+    report = fallback(object_alert("ServiceWithoutReadyEndpoints", service="pricing-api"), clients)
+
+    assert details(report)[0] == (
+        "Service pricing-api has 0 ready and 0 not ready endpoints, and its selector "
+        "app=pricing-api,tier=backend matches 0 pods. On the pods of the namespace, app is "
+        "pricing-service. On the pods of the namespace, tier is backend."
+    )
