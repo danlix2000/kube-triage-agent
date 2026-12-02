@@ -1,6 +1,6 @@
 # Failure scenarios
 
-Each folder in this directory reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules, so that the agent has real alerts to investigate in a demo or a test, and their expected results allow automated evaluation of the agent with `make eval`, as [docs/evaluation.md](../docs/evaluation.md) describes. The [Demo scenarios](../README.md#demo-scenarios) table in the README lists each scenario with what breaks, its expected alert, and its root cause category, and shows the commands that apply them.
+Each folder in this directory, except [chaos](#chaos-scenarios), reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules, so that the agent has real alerts to investigate in a demo or a test, and their expected results allow automated evaluation of the agent with `make eval`, as [docs/evaluation.md](../docs/evaluation.md) describes. The [Demo scenarios](../README.md#demo-scenarios) table in the README lists each scenario with what breaks, its expected alert, and its root cause category, and shows the commands that apply them.
 
 ## Scenarios
 
@@ -22,6 +22,37 @@ Each folder in this directory reproduces one common Kubernetes failure in the `d
 
 Node pressure has no scenario. Reproducing memory, disk, or process ID pressure means exhausting that resource on a node, and the nodes of kind share the memory, disk, and process table of the machine that runs them, so the scenario would strain that machine. The `NodeNotReady` and `NodeUnderPressure` rules and their evidence are covered by unit tests instead.
 
+## Chaos scenarios
+
+The folders in `chaos/` break a healthy app while it runs, with a [Chaos Mesh](https://chaos-mesh.org) experiment, instead of deploying it broken. They share the demo app in [chaos/demo-app.yaml](chaos/demo-app.yaml): a `frontend` and a `backend` Deployment with a Service each, in the `chaos-demo` namespace. The backend serves stock data with the busybox web server, and the frontend fetches it every 10 seconds and is ready only while its readiness probe can call the backend.
+
+| Scenario | Experiment | Expected alert | Root cause category | Acceptable categories | Key facts |
+| --- | --- | --- | --- | --- | --- |
+| [backend-partition](chaos/backend-partition/README.md) | NetworkChaos that drops the traffic from the frontend to the backend for 10 minutes | `PodNotReady` | `dependency_failure` | `dependency_failure` | `backend` |
+| [memory-stress](chaos/memory-stress/README.md) | StressChaos that grows the memory of the backend past its 32Mi limit, for at most 10 minutes | `ContainerOOMKilled` | `oom` | `oom` | `32Mi` |
+| [container-kill](chaos/container-kill/README.md) | Workflow that kills the backend container every 30 seconds for 10 minutes | `ContainerCrashLooping` | `unknown` | `unknown` | `137` |
+
+The evidence of `container-kill` shows a container stopped by SIGKILL, but not who sent the signal, so `unknown` is the expected category there, as [its README](chaos/container-kill/README.md#why-the-expected-category-is-unknown) explains. It is the only scenario where `unknown` is acceptable.
+
+### Set up Chaos Mesh
+
+`make chaos-install` installs Chaos Mesh 2.8.9 into the `chaos-mesh` namespace of the kind cluster, configured for containerd, and `make chaos-uninstall` removes it again with every experiment and its custom resource definitions. `make eval` then runs the chaos scenarios like the others, in a namespace `eval-<scenario>` of their own:
+
+```sh
+make chaos-install
+make eval ARGS="--model fake --scenario backend-partition"
+```
+
+The README of each scenario also shows how to run it by hand in the `chaos-demo` namespace, to watch its alerts fire. [docs/evaluation.md](../docs/evaluation.md#how-a-chaos-run-works) describes each step of a chaos run.
+
+### Safety limits
+
+- Chaos Mesh injects faults only into namespaces with the annotation `chaos-mesh.org/inject=enabled`. The `chaos-demo` namespace of the demo app and the `eval-` namespaces of the chaos scenarios carry it, and `make chaos-install` refuses to install while `kube-system`, `monitoring`, `kube-triage`, or `chaos-mesh` carries it.
+- The experiments select pods by label and name no namespace, so Chaos Mesh selects pods only in the namespace of the experiment. The evaluation refuses an experiment that sets `namespaces`, `pods`, or `remoteCluster`.
+- Every experiment ends by itself after at most 10 minutes.
+- The memory stress has one worker that asks for at most 64MiB and runs inside a container with a 32Mi memory limit, which caps it. There is no CPU stress.
+- Chaos Mesh runs a privileged daemon on every node, so install it only in a test cluster, such as the kind cluster of this repository.
+
 ## Folder layout
 
 | File | Content |
@@ -29,6 +60,8 @@ Node pressure has no scenario. Reproducing memory, disk, or process ID pressure 
 | `manifest.yaml` | The Kubernetes resources for the scenario, all in the `demo` namespace |
 | `README.md` | What breaks, why, how to fix it, and the expected result |
 | `expected.yaml` | The expected alert, the root cause categories, and the key facts |
+
+A chaos scenario has an `experiment.yaml` with one Chaos Mesh experiment in the `chaos-demo` namespace instead of `manifest.yaml`, and its README also shows how to run it.
 
 Most workloads use the `busybox` image. `permission-denied` uses `curlimages/curl`, because it needs an HTTPS client that shows the response of the Kubernetes API. Every container runs as a non-root user without privileges, requests 5m or 10m of CPU and 8Mi or 16Mi of memory, and sets a memory limit.
 
@@ -48,7 +81,7 @@ Most workloads use the `busybox` image. `permission-denied` uses `curlimages/cur
 | `key_facts` | Text that the probable root cause and the summary of a correct report contain, matched without regard to case, such as the name of the missing variable or of the object at fault. Each key fact appears in `manifest.yaml`, so the evidence tools can find it. |
 | `related_alerts` | Other alerts that the scenario triggers and that share the root cause |
 
-The root cause categories are defined in [categories.yaml](categories.yaml). The category `unknown` is for results where the evidence does not identify a root cause, so it is never acceptable.
+The root cause categories are defined in [categories.yaml](categories.yaml). The category `unknown` is for results where the evidence does not identify a root cause, so it is acceptable only in `container-kill`, whose evidence does not show what killed the container.
 
 ## Investigate a scenario from your terminal
 
@@ -74,3 +107,11 @@ make eval ARGS="--model fake --scenario YOUR_SCENARIO"
 ```
 
 [docs/evaluation.md](../docs/evaluation.md#add-a-scenario) lists what the evaluation needs from a scenario.
+
+## Add a chaos scenario
+
+Create a folder in `chaos/` with an `experiment.yaml`, a `README.md`, and an `expected.yaml` whose `namespace` is `chaos-demo` and whose `workload` is `frontend` or `backend`. The experiment is a NetworkChaos, PodChaos, StressChaos, or Workflow in the `chaos-demo` namespace that selects pods of the demo app with `labelSelectors` only, and that ends by itself through a `duration`, or a `deadline` for each template of a workflow, of at most 10 minutes. `make test` checks these rules, the limits of a memory stress, and that the README states the expected result and the commands to run the scenario. Add a row to the table above and to the table in [docs/evaluation.md](../docs/evaluation.md#chaos-scenarios), then check the scenario on the kind cluster with Chaos Mesh installed:
+
+```sh
+make eval ARGS="--model fake --scenario YOUR_SCENARIO"
+```

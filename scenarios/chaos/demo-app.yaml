@@ -1,0 +1,209 @@
+# The healthy demo app of the chaos scenarios. The frontend asks the backend for stock
+# data and is ready only while the backend answers, so a fault in the backend or between
+# the two shows up in the frontend as well. Applying this file creates the chaos-demo
+# namespace with the annotation that allows Chaos Mesh to inject faults into its pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chaos-demo
+  labels:
+    app.kubernetes.io/part-of: kube-triage-scenarios
+  annotations:
+    chaos-mesh.org/inject: enabled
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-content
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+data:
+  healthz: |
+    ok
+  stock: |
+    {"items": [{"sku": "A-100", "available": 42}]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-content
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+data:
+  index.html: |
+    <!doctype html>
+    <title>Stock</title>
+    <p>Stock data comes from the backend.</p>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: kube-triage-scenarios
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: busybox:1.38.0
+          # The backend serves the stock data from its ConfigMap and logs every request.
+          command: ["httpd", "-f", "-v", "-p", "8080", "-h", "/srv/www"]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: content
+              mountPath: /srv/www
+              readOnly: true
+      volumes:
+        - name: content
+          configMap:
+            name: backend-content
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+spec:
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: kube-triage-scenarios
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: busybox:1.38.0
+          command: ["/bin/sh", "-c"]
+          # The frontend serves its page in the background and fetches the stock data
+          # from the backend every 10 seconds.
+          args:
+            - |
+              echo "frontend starting with the backend at http://backend:8080/stock"
+              httpd -p 8080 -h /srv/www
+              while true
+              do
+                if out=$(wget -q -T 3 -O /dev/null http://backend:8080/stock 2>&1)
+                then
+                  echo "fetched the stock data from the backend"
+                else
+                  echo "error: cannot fetch the stock data from http://backend:8080/stock: ${out}" >&2
+                fi
+                sleep 10
+              done
+          ports:
+            - name: http
+              containerPort: 8080
+          # The frontend takes traffic only while the backend answers.
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://backend:8080/healthz"]
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: content
+              mountPath: /srv/www
+              readOnly: true
+      volumes:
+        - name: content
+          configMap:
+            name: frontend-content
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: chaos-demo
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: kube-triage-scenarios
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

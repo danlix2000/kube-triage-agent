@@ -6,11 +6,18 @@ import pytest
 from kubernetes import client as k8s
 
 from kube_triage_agent.agent.models import RootCauseCategory
-from kube_triage_agent.evaluation import ScenarioError, WaitTimeoutError, wait_for_failure
+from kube_triage_agent.evaluation import (
+    ScenarioError,
+    WaitTimeoutError,
+    wait_for_failure,
+    wait_until_healthy,
+)
 from kube_triage_agent.evaluation.waiting import AlertTarget, failure_signal, observe_failure
 from tests.builders import (
     api_error,
     autoscaler,
+    available_deployment,
+    chaos_eval_scenario,
     claim,
     crashloop_pod,
     endpoint,
@@ -438,3 +445,67 @@ def test_wait_for_failure_stops_at_the_timeout_with_the_last_state() -> None:
         "container of payments-api restarts, but no pod of payments-api exists yet."
     )
     assert time.sleeps == [5, 5, 2]
+
+
+# the demo app of a chaos scenario
+
+
+def test_wait_until_healthy_returns_once_every_deployment_is_available() -> None:
+    clients, mocks = make_api()
+    mocks.apps.read_namespaced_deployment.side_effect = [
+        available_deployment(available=0),
+        available_deployment(),
+    ]
+    time = FakeTime()
+
+    wait_until_healthy(clients, chaos_eval_scenario(), clock=time.clock, sleep=time.sleep)
+
+    assert time.sleeps == [5.0]
+    mocks.apps.read_namespaced_deployment.assert_called_with(
+        "payments-api", "eval-container-kill", _request_timeout=clients.timeout
+    )
+
+
+def test_wait_until_healthy_waits_for_the_current_generation() -> None:
+    clients, mocks = make_api()
+    stale = available_deployment()
+    assert stale.status is not None
+    stale.status.observed_generation = 1
+    mocks.apps.read_namespaced_deployment.side_effect = [stale, available_deployment()]
+    time = FakeTime()
+
+    wait_until_healthy(clients, chaos_eval_scenario(), clock=time.clock, sleep=time.sleep)
+
+    assert time.sleeps == [5.0]
+
+
+@pytest.mark.parametrize(
+    ("answer", "state"),
+    [
+        (
+            available_deployment(available=0),
+            "Deployment payments-api has 0 of 1 replicas available",
+        ),
+        (api_error(404, "deployments.apps not found"), "not found"),
+    ],
+)
+def test_wait_until_healthy_reports_the_last_state(answer: Any, state: str) -> None:
+    clients, mocks = make_api()
+    if isinstance(answer, Exception):
+        mocks.apps.read_namespaced_deployment.side_effect = answer
+    else:
+        mocks.apps.read_namespaced_deployment.return_value = answer
+    time = FakeTime()
+
+    with pytest.raises(WaitTimeoutError) as raised:
+        wait_until_healthy(
+            clients, chaos_eval_scenario(), timeout=12, clock=time.clock, sleep=time.sleep
+        )
+
+    message = str(raised.value)
+    assert message.startswith(
+        "container-kill: the demo app did not become healthy within 12 seconds, so the "
+        "experiment was not applied."
+    )
+    assert state in message
+    assert time.sleeps == [5.0, 5.0, 2.0]

@@ -28,6 +28,7 @@ from kube_triage_agent.evaluation.waiting import (
     WaitTimeoutError,
     failure_signal,
     wait_for_failure,
+    wait_until_healthy,
 )
 
 __all__ = [
@@ -59,4 +60,5 @@ __all__ = [
     "load_scenarios",
     "score_report",
     "wait_for_failure",
+    "wait_until_healthy",
 ]

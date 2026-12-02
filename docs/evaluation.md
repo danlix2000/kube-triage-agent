@@ -2,6 +2,8 @@
 
 `kube-triage eval` measures how well each model diagnoses the [failure scenarios](../scenarios/README.md). For each scenario, it applies the manifest in a namespace of its own, waits until the failure is visible, runs the investigation the same way `kube-triage investigate` does, scores the report against the expected result of the scenario, and deletes the namespace again. One run can compare several models and repeat each investigation to measure consistency.
 
+The [chaos scenarios](#chaos-scenarios) break a healthy app while it runs, with [Chaos Mesh](https://chaos-mesh.org) experiments, instead of deploying it broken. They are closer to real incidents, and they need Chaos Mesh in the cluster.
+
 ## What is measured
 
 Each investigation of one scenario with one model is a run. For every run, the evaluation records:
@@ -21,10 +23,10 @@ The summary then shows for each model the category accuracy, the root cause accu
 ## How a run works
 
 1. **Prepare.** The namespace of a scenario is `eval-<scenario>`, such as `eval-crashloop`. If it exists from an interrupted evaluation, it is deleted first. A namespace of that name that the evaluation did not create is left as it is, and the runs of the scenario are recorded as errors.
-2. **Apply.** The evaluation creates the namespace with the label `app.kubernetes.io/managed-by=kube-triage-eval` and applies `manifest.yaml` with every object moved into it.
+2. **Apply.** The evaluation creates the namespace with the label `app.kubernetes.io/managed-by=kube-triage-eval` and applies `manifest.yaml` with every object moved into it. A chaos scenario applies the demo app instead, waits until it is healthy, and then applies its experiment, as [How a chaos run works](#how-a-chaos-run-works) describes.
 3. **Wait.** It polls the cluster every 5 seconds, for up to 300 seconds by default, until the failure that the alert of the scenario reports is visible. The table below lists what it waits for.
 4. **Investigate.** It builds the alert of the scenario for the object that fails, as `kube-triage investigate` does with `--alert-name` and `--label`, and runs the agent graph with each model in turn, all runs of one model after another. Every model investigates the same running scenario.
-5. **Delete.** It deletes the namespace and waits until it is gone, also when a step fails or the evaluation is interrupted with Ctrl+C.
+5. **Delete.** It removes the experiment of a chaos scenario, then deletes the namespace and waits until it is gone, also when a step fails or the evaluation is interrupted with Ctrl+C.
 
 | Alert of the scenario | The evaluation waits until |
 | --- | --- |
@@ -37,11 +39,11 @@ The summary then shows for each model the category accuracy, the root cause accu
 | `HorizontalPodAutoscalerMaxedOut` | The autoscaler runs at its maximum replicas |
 | `ServiceWithoutReadyEndpoints` | The Service has no ready endpoints while a pod of the workload runs |
 
-The agent stays read-only during the evaluation. Only the harness changes the cluster: it runs `kubectl apply` and `kubectl delete namespace` with your kubeconfig credentials, and it deletes only namespaces that carry its label. A test in `make test` fails if any other module imports `subprocess`, which runs external commands such as kubectl. Run the evaluation on a test cluster, such as the kind cluster of this repository, never on a cluster that serves real workloads.
+The agent stays read-only during the evaluation. Only the harness changes the cluster: it runs `kubectl apply`, `kubectl delete` for the experiment of a chaos scenario, and `kubectl delete namespace` with your kubeconfig credentials, and it deletes only namespaces that carry its label. A test in `make test` fails if any other module imports `subprocess`, which runs external commands such as kubectl. Run the evaluation on a test cluster, such as the kind cluster of this repository, never on a cluster that serves real workloads.
 
 ## Scoring
 
-- **Category.** Correct when the reported category is in `acceptable_categories`. `unknown` is never acceptable.
+- **Category.** Correct when the reported category is in `acceptable_categories`. `unknown` is acceptable only in `container-kill`, the one scenario whose evidence does not identify the cause, as [its README](../scenarios/chaos/container-kill/README.md#why-the-expected-category-is-unknown) explains.
 - **Root cause.** Correct when the probable root cause and the summary together contain every key fact, compared without regard to case. The namespace of the scenario and the alert name are removed from the text first, because the evaluation supplies them: otherwise the namespace `eval-hpa-maxed` or the alert `HorizontalPodAutoscalerMaxedOut` would match the key fact `max` without any analysis. `missing_facts` lists the facts that a report did not mention.
 - **Fallback.** A report that the agent built from the evidence, because the model did not return a valid report, counts as wrong for both the category and the root cause, whatever it contains. `fallback_reason` records why, such as `the model reply could not be parsed twice` or `the model call failed: ConnectError`.
 - **Errors.** A run that could not be scored is recorded with the status `error`: the scenario could not be applied, its failure did not become visible in time, or the investigation raised an error. Errors are counted on their own and left out of the accuracy, because they say nothing about the model.
@@ -52,15 +54,15 @@ The agent stays read-only during the evaluation. Only the harness changes the cl
 
 - **Key facts are text matches.** A report can name every key fact and still draw the wrong conclusion, and a correct report that paraphrases a fact, such as `24 MiB` for `24Mi`, fails. Read `probable_root_cause` in `runs.jsonl` before you trust a difference between models.
 - **Short facts match inside longer words.** The fact `max` also matches `maximum` and `maxed`.
-- **Few scenarios.** With 11 scenarios, one scenario changes the accuracy by about 9 percentage points. Use `--runs 3` or more, and compare models on the same scenarios.
-- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. Real incidents have noise and several symptoms, so the accuracy here is an upper bound.
+- **Few scenarios.** With 14 scenarios, one scenario changes the accuracy by about 7 percentage points. Use `--runs 3` or more, and compare models on the same scenarios.
+- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. The chaos scenarios add a second workload and alerts on both, but real incidents have more noise and more symptoms, so the accuracy here is an upper bound.
 - **The scenario keeps running.** Restart counts and back-off delays grow while the models investigate, so later runs see slightly different evidence than earlier runs.
 - **Timing depends on the machine.** Durations include the time that the cluster takes to answer the tools. For Ollama, the first run of a model after another model includes the time to load it, which the 90th percentile shows.
 - **Manual alerts.** The evaluation builds each alert itself, as `kube-triage investigate` does, so the alert carries the summary of a manual investigation instead of the annotations of the alert rule, and no severity.
 
 ## Run the evaluation
 
-The evaluation needs the kind cluster from `make cluster`. It does not need the monitoring stack or the agent in the cluster. `hpa-maxed` needs metrics-server, which `make metrics-server` installs. Install every optional provider package with `make install`.
+The evaluation needs the kind cluster from `make cluster`. It does not need the monitoring stack or the agent in the cluster. `hpa-maxed` needs metrics-server, which `make metrics-server` installs, and the chaos scenarios need Chaos Mesh, which `make chaos-install` installs. Without Chaos Mesh, the runs of each chaos scenario end as errors that name `make chaos-install`. Install every optional provider package with `make install`.
 
 `make eval` runs `kube-triage eval` on the kind cluster and passes `ARGS` to it:
 
@@ -81,7 +83,7 @@ uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
 | `--runs` | `1` | Investigations of each scenario with each model |
 | `--output` | `eval-results/<start time>` | The directory for `runs.jsonl` and `summary.md`. It must not hold results already. Git ignores `eval-results/`. |
 | `--prices` | `eval-prices.yaml` when it exists | The [prices file](#cost) |
-| `--wait-timeout` | `300` | Seconds to wait until the failure of a scenario is visible |
+| `--wait-timeout` | `300` | Seconds to wait until the failure of a scenario is visible, and until the demo app of a chaos scenario is healthy |
 | `--scenarios-dir` | `scenarios` | The directory with the scenario folders |
 | `--context` | `KUBE_TRIAGE_KUBE_CONTEXT`, or the current context | The kubeconfig context. `make eval` sets `kind-kube-triage`. |
 | `--prometheus-url` | `KUBE_TRIAGE_PROMETHEUS_URL` | Prometheus for the metrics evidence. Without it, the agent investigates without metrics. |
@@ -91,7 +93,7 @@ The `LLM_` variables other than the provider and the model, such as `LLM_BASE_UR
 
 ### Fake provider
 
-The `fake` provider needs no model and returns a fixed report with the category `unknown`, so every run scores as wrong. Use it to check that a scenario and the harness work:
+The `fake` provider needs no model and returns a fixed report with the category `unknown`, so every run scores as wrong, except the category of `container-kill`, where `unknown` is correct. Use it to check that a scenario and the harness work:
 
 ```sh
 make eval ARGS="--model fake"
@@ -163,7 +165,7 @@ models:
 ## Add a scenario
 
 1. Create the scenario folder as [scenarios/README.md](../scenarios/README.md#add-a-scenario) describes. `make test` checks its files.
-2. Use an alert from the table in [How a run works](#how-a-run-works). For an alert about a pod, the pods of the workload must have names that start with `workload`, and `alert_labels` is `{}`. For any other alert, `alert_labels` names the object, as the alert rule does, such as `{job_name: invoice-export}`.
+2. Use an alert from the table in [How a run works](#how-a-run-works). For a chaos scenario, add a folder to `scenarios/chaos/` with an `experiment.yaml` instead of a `manifest.yaml`, as [scenarios/README.md](../scenarios/README.md#add-a-chaos-scenario) describes. For an alert about a pod, the pods of the workload must have names that start with `workload`, and `alert_labels` is `{}`. For any other alert, `alert_labels` names the object, as the alert rule does, such as `{job_name: invoice-export}`.
 3. Give every object in `manifest.yaml` a `metadata.namespace`, which the evaluation replaces. Objects without a namespace, such as a StorageClass, are not supported, because deleting the namespace must remove everything that the scenario created. Refer to other objects by their short names, and read the namespace at run time when a workload needs it, as `permission-denied` reads it from its ServiceAccount token mount.
 4. Choose key facts that only a correct diagnosis names, such as the missing variable or the object at fault. The namespace and the alert name never count.
 5. Check that the failure becomes visible and the harness works, then evaluate a model:
@@ -172,6 +174,51 @@ models:
 make eval ARGS="--model fake --scenario YOUR_SCENARIO"
 make eval ARGS="--model ollama:qwen3:4b-instruct --scenario YOUR_SCENARIO --runs 3"
 ```
+
+## Chaos scenarios
+
+The [chaos scenarios](../scenarios/README.md#chaos-scenarios) in `scenarios/chaos/` share one healthy demo app, a `frontend` and a `backend` Deployment with a Service each, where the readiness probe of the frontend calls the backend. Each scenario breaks that app with one Chaos Mesh experiment:
+
+| Scenario | Experiment | Expected alert | Acceptable categories |
+| --- | --- | --- | --- |
+| [backend-partition](../scenarios/chaos/backend-partition/README.md) | NetworkChaos that drops the traffic from the frontend to the backend | `PodNotReady` | `dependency_failure` |
+| [memory-stress](../scenarios/chaos/memory-stress/README.md) | StressChaos that grows the memory of the backend past its limit | `ContainerOOMKilled` | `oom` |
+| [container-kill](../scenarios/chaos/container-kill/README.md) | Workflow that kills the backend container every 30 seconds | `ContainerCrashLooping` | `unknown` |
+
+### Install Chaos Mesh
+
+`make chaos-install` installs the Chaos Mesh chart, version 2.8.9, into the `chaos-mesh` namespace of the kind cluster with [deploy/chaos-mesh/values.yaml](../deploy/chaos-mesh/values.yaml). The values configure the chaos daemon for containerd, which the nodes of kind run, turn on the namespace filter, and leave out the dashboard and the DNS server. It runs one controller and one chaos daemon on each worker node.
+
+```sh
+make chaos-install
+make eval ARGS="--model fake --scenario backend-partition --scenario memory-stress --scenario container-kill"
+make chaos-uninstall
+```
+
+`make chaos-uninstall` first deletes every Chaos Mesh experiment in the cluster while the controller still runs, so that it removes the faults it injected, then removes the release, the custom resource definitions, which Helm keeps, and the `chaos-mesh` namespace.
+
+### How a chaos run works
+
+1. **Prepare.** As for every scenario, a namespace `eval-<scenario>` that an interrupted evaluation left is deleted first. Chaos Mesh removes the faults of its experiments when their namespace is deleted.
+2. **Deploy.** The evaluation creates the namespace with its label and the annotation `chaos-mesh.org/inject=enabled`, and applies the objects of `scenarios/chaos/demo-app.yaml` into it, without the `chaos-demo` Namespace of that file. A server-side dry run of the experiment then checks that the cluster accepts it, so a missing Chaos Mesh is reported before any wait.
+3. **Wait until healthy.** It polls every 5 seconds until every Deployment of the demo app has all its replicas available, for up to `--wait-timeout` seconds.
+4. **Apply the experiment.** It applies `experiment.yaml` into the namespace, and waits for the failure as the table in [How a run works](#how-a-run-works) shows.
+5. **Investigate.** Every model investigates the running scenario, as for every other scenario.
+6. **Remove.** It deletes the experiment with foreground deletion, so that the Schedule and PodChaos objects of a workflow are gone as well, and then deletes the namespace. Both happen also when a step fails or the evaluation is interrupted. A failed removal is reported like a namespace that could not be deleted.
+
+### Safety limits
+
+Chaos Mesh needs a privileged daemon on every node, so install it only in a test cluster, such as the kind cluster of this repository. The setup limits what it can reach:
+
+- **Namespaces.** With the namespace filter, Chaos Mesh injects faults only into pods of namespaces with the annotation `chaos-mesh.org/inject=enabled`. Only the `chaos-demo` namespace of the demo app and the `eval-` namespaces of chaos scenarios carry it. `make chaos-install` refuses to install while `kube-system`, `monitoring`, `kube-triage`, or `chaos-mesh` carries it.
+- **Selectors.** The experiments select pods by label only. Without a namespace in the selector, Chaos Mesh selects pods in the namespace of the experiment, which is the namespace of the scenario. The harness refuses any experiment that sets `namespaces`, `pods`, or `remoteCluster`, and it accepts only the kinds NetworkChaos, PodChaos, StressChaos, and Workflow. `make test` checks that no experiment names a protected namespace.
+- **Duration.** Every experiment ends by itself after at most 10 minutes, through its `duration` or the `deadline` of its workflow, also when nobody removes it.
+- **Memory.** The memory stress runs one worker that asks for at most 64MiB, in the memory cgroup of a container with a 32Mi limit. The limit stops the worker, so the experiment never takes more than 32Mi from the machine. There is no CPU stress.
+- **Webhooks.** The admission webhooks of Chaos Mesh apply only to its own resources, so they never block other objects of the cluster.
+
+### Requirements of the chaos scenarios
+
+The memory stress needs cgroup v2, where the kubelet kills every process of a container that reaches its memory limit, so the container ends with `OOMKilled`. Docker Desktop and current Linux distributions use cgroup v2, which `docker info --format '{{.CgroupVersion}}'` shows as `2`. The network partition needs the `ip_set` kernel modules of the machine that runs Docker. The scenarios were verified with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux.
 
 ## Read the results
 

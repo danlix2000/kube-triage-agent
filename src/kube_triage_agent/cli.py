@@ -335,8 +335,9 @@ def eval_command(
         typer.Option(
             "--scenario",
             "-s",
-            help="A scenario to evaluate, such as crashloop. Repeat it for several "
-            "scenarios. Default: every scenario.",
+            help="A scenario to evaluate, such as crashloop or backend-partition. Repeat it "
+            "for several scenarios. Default: every scenario. The chaos scenarios need Chaos "
+            "Mesh, which make chaos-install installs.",
         ),
     ] = None,
     model: Annotated[
@@ -375,7 +376,11 @@ def eval_command(
     ] = DEFAULT_SCENARIOS_DIR,
     wait_timeout: Annotated[
         float,
-        typer.Option(min=1, help="Seconds to wait until the failure of a scenario is visible."),
+        typer.Option(
+            min=1,
+            help="Seconds to wait until the failure of a scenario is visible, and until the "
+            "demo app of a chaos scenario is healthy.",
+        ),
     ] = DEFAULT_WAIT_TIMEOUT_SECONDS,
     context: ContextOption = None,
     prometheus_url: PrometheusOption = None,
@@ -386,8 +391,10 @@ def eval_command(
     """Measure how well each model diagnoses the failure scenarios.
 
     Each scenario is applied with kubectl in a namespace of its own, eval-<scenario>, and
-    deleted again afterwards. The investigations themselves use the read-only tools of the
-    agent, as kube-triage investigate does.
+    deleted again afterwards. A chaos scenario deploys a healthy demo app there, applies a
+    Chaos Mesh experiment once the app is healthy, and removes the experiment before the
+    namespace. The investigations themselves use the read-only tools of the agent, as
+    kube-triage investigate does.
     """
     try:
         selected = load_scenarios(scenarios_dir, scenario or [])
@@ -430,7 +437,12 @@ def eval_command(
         err=True,
     )
     for item, signal in zip(selected, signals, strict=True):
-        typer.echo(f"  {item.name}: waits until {signal}.", err=True)
+        experiment = (
+            f"applies {item.describe_experiment()} to the healthy demo app, then "
+            if item.chaos
+            else ""
+        )
+        typer.echo(f"  {item.name}: {experiment}waits until {signal}.", err=True)
     evaluator = Evaluator(
         cluster=Kubectl(cluster_context),
         clients=clients,

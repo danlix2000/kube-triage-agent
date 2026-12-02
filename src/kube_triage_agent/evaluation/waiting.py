@@ -1,13 +1,15 @@
-"""Waiting until the failure of a scenario is visible in the cluster.
+"""Waiting until the demo app of a chaos scenario is healthy, and until a failure is visible.
 
 What to wait for follows from the alert of the scenario: a restarted container for a crash
 loop, a Failed condition for a Job, a Pending phase for a claim, and so on. The checks use
-the read-only evidence tools of the agent, so waiting never changes the cluster.
+the read-only evidence tools of the agent and read calls of its API clients, so waiting
+never changes the cluster.
 """
 
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Literal
 
 from kube_triage_agent.agent.subject import (
     CRASH_LOOP_ALERTS,
@@ -115,18 +117,102 @@ def wait_for_failure(
 
     Raises WaitTimeoutError with the last observed state when the timeout passes first.
     """
+    try:
+        return _poll(
+            lambda: observe_failure(clients, scenario),
+            timeout=timeout,
+            interval=interval,
+            clock=clock,
+            sleep=sleep,
+        )
+    except WaitTimeoutError as error:
+        raise WaitTimeoutError(
+            f"{scenario.name}: the failure did not become visible within {timeout:g} "
+            f"seconds. Waited until {failure_signal(scenario)}, but {error}."
+        ) from None
+
+
+def wait_until_healthy(
+    clients: K8sClients,
+    scenario: Scenario,
+    *,
+    timeout: float = DEFAULT_WAIT_TIMEOUT_SECONDS,
+    interval: float = POLL_INTERVAL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Poll the cluster until every Deployment of the scenario has all replicas available.
+
+    A chaos scenario breaks a healthy app, so its experiment starts only afterwards. Raises
+    WaitTimeoutError with the last observed state when the timeout passes first.
+    """
+    try:
+        _poll(
+            lambda: _app_health(clients, scenario),
+            timeout=timeout,
+            interval=interval,
+            clock=clock,
+            sleep=sleep,
+        )
+    except WaitTimeoutError as error:
+        raise WaitTimeoutError(
+            f"{scenario.name}: the demo app did not become healthy within {timeout:g} "
+            f"seconds, so the experiment was not applied. {error}."
+        ) from None
+
+
+def _poll[T](
+    check: Callable[[], T | str],
+    *,
+    timeout: float,
+    interval: float,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> T:
+    """Call check until it returns a result instead of a description of the state.
+
+    Raises WaitTimeoutError with the last description when the timeout passes first.
+    """
     deadline = clock() + timeout
     while True:
-        observation = observe_failure(clients, scenario)
-        if isinstance(observation, AlertTarget):
-            return observation
+        result = check()
+        if not isinstance(result, str):
+            return result
         remaining = deadline - clock()
         if remaining <= 0:
-            raise WaitTimeoutError(
-                f"{scenario.name}: the failure did not become visible within {timeout:g} "
-                f"seconds. Waited until {failure_signal(scenario)}, but {observation}."
-            )
+            raise WaitTimeoutError(result)
         sleep(min(interval, remaining))
+
+
+def _app_health(clients: K8sClients, scenario: Scenario) -> Literal[True] | str:
+    """Return True when every Deployment is available, or describe the first that is not."""
+    for document in scenario.documents:
+        if document.get("kind") == "Deployment":
+            health = _deployment_health(clients, scenario.namespace, document["metadata"]["name"])
+            if health is not True:
+                return health
+    return True
+
+
+def _deployment_health(clients: K8sClients, namespace: str, name: str) -> Literal[True] | str:
+    deployment = call_api(
+        f"Deployment {namespace}/{name}",
+        lambda: clients.apps.read_namespaced_deployment(
+            name, namespace, _request_timeout=clients.timeout
+        ),
+    )
+    if isinstance(deployment, ToolError):
+        return deployment.message
+    spec = deployment.spec
+    wanted = spec.replicas if spec is not None and spec.replicas is not None else 1
+    status = deployment.status
+    generation = (deployment.metadata.generation if deployment.metadata else None) or 0
+    observed = (status.observed_generation if status else None) or 0
+    updated = (status.updated_replicas if status else None) or 0
+    available = (status.available_replicas if status else None) or 0
+    if observed < generation or updated < wanted or available < wanted:
+        return f"Deployment {name} has {available} of {wanted} replicas available"
+    return True
 
 
 def observe_failure(clients: K8sClients, scenario: Scenario) -> Observation:

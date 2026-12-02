@@ -20,7 +20,15 @@ from kube_triage_agent.evaluation import (
 )
 from kube_triage_agent.k8s import K8sClients
 from kube_triage_agent.llm import LLM, FakeChatModel, FakeScript, LLMProviderName
-from tests.builders import FakeCluster, configure_crashloop, crashloop_pod, eval_scenario, make_api
+from tests.builders import (
+    FakeCluster,
+    available_deployment,
+    chaos_eval_scenario,
+    configure_crashloop,
+    crashloop_pod,
+    eval_scenario,
+    make_api,
+)
 
 CRASHLOOP = eval_scenario()
 NAMESPACE = "eval-crashloop"
@@ -219,5 +227,136 @@ def test_a_failed_deletion_is_reported_and_the_next_scenario_runs() -> None:
     assert result.cleanup_failures == [
         "The namespace eval-crashloop was not deleted: kubectl teardown failed",
         "The namespace eval-payments was not deleted: kubectl teardown failed",
+    ]
+    assert not result.succeeded
+
+
+# chaos scenarios
+
+CHAOS = chaos_eval_scenario()
+CHAOS_NAMESPACE = "eval-container-kill"
+INJECT = {"chaos-mesh.org/inject": "enabled"}
+
+
+def chaos_clients(*deployments: k8s.V1Deployment) -> K8sClients:
+    """Clients of a cluster where the demo app is healthy and then crash loops."""
+    clients, mocks = make_api()
+    configure_crashloop(mocks.core, mocks.apps)
+    mocks.core.list_namespaced_pod.return_value = k8s.V1PodList(items=[crashloop_pod()])
+    if deployments:
+        mocks.apps.read_namespaced_deployment.side_effect = itertools.chain(
+            deployments, itertools.repeat(deployments[-1])
+        )
+    else:
+        mocks.apps.read_namespaced_deployment.return_value = available_deployment()
+    return clients
+
+
+def test_a_chaos_scenario_breaks_the_healthy_demo_app_and_removes_the_experiment() -> None:
+    clients = chaos_clients()
+    cluster = FakeCluster()
+    messages: list[str] = []
+
+    result = evaluator(cluster, clients, log=messages.append).run(
+        [CHAOS], [fake_model("good", clients, *correct_answer())], runs=1
+    )
+
+    assert cluster.calls == [
+        ("prepare", CHAOS_NAMESPACE),
+        ("apply", CHAOS_NAMESPACE),
+        ("check", CHAOS_NAMESPACE),
+        ("apply", CHAOS_NAMESPACE),
+        ("remove", CHAOS_NAMESPACE),
+        ("teardown", CHAOS_NAMESPACE),
+    ]
+    assert cluster.annotations == [INJECT, INJECT]
+    app, experiment, removed = (list(yaml.safe_load_all(text)) for text in cluster.manifests)
+    assert [document["kind"] for document in app] == ["Deployment"]
+    assert [document["kind"] for document in experiment] == ["PodChaos"]
+    assert removed == experiment
+    assert {document["metadata"]["namespace"] for document in app + experiment} == {CHAOS_NAMESPACE}
+    assert result.succeeded
+    assert result.records[0].status == "scored"
+    assert result.records[0].category_correct
+    assert "container-kill: applying the experiment PodChaos kill-payments-api." in messages
+
+
+def test_the_experiment_starts_once_the_demo_app_is_healthy() -> None:
+    clients = chaos_clients(
+        available_deployment(available=0), available_deployment(available=0), available_deployment()
+    )
+    sleeps: list[float] = []
+    run = evaluator(FakeCluster(), clients)
+    run.sleep = sleeps.append
+
+    result = run.run([CHAOS], [fake_model("good", clients)], runs=1)
+
+    assert result.records[0].status == "scored"
+    assert sleeps == [5.0, 5.0]
+
+
+def test_an_unhealthy_demo_app_gets_no_experiment() -> None:
+    clients = chaos_clients(available_deployment(available=0))
+    cluster = FakeCluster()
+    ticks = itertools.count(0.0, 10.0)
+
+    result = evaluator(cluster, clients, wait_timeout=15, clock=lambda: next(ticks)).run(
+        [CHAOS], [fake_model("good", clients)], runs=1
+    )
+
+    assert cluster.calls == [
+        ("prepare", CHAOS_NAMESPACE),
+        ("apply", CHAOS_NAMESPACE),
+        ("check", CHAOS_NAMESPACE),
+        ("teardown", CHAOS_NAMESPACE),
+    ]
+    assert result.records[0].error == (
+        "container-kill: the demo app did not become healthy within 15 seconds, so the "
+        "experiment was not applied. Deployment payments-api has 0 of 1 replicas available."
+    )
+
+
+def test_a_cluster_without_chaos_mesh_is_reported_before_the_wait() -> None:
+    clients = chaos_clients()
+    cluster = FakeCluster(fail="check")
+
+    result = evaluator(cluster, clients).run([CHAOS], [fake_model("good", clients)], runs=1)
+
+    assert cluster.calls == [
+        ("prepare", CHAOS_NAMESPACE),
+        ("apply", CHAOS_NAMESPACE),
+        ("check", CHAOS_NAMESPACE),
+        ("teardown", CHAOS_NAMESPACE),
+    ]
+    assert result.records[0].error == (
+        "The cluster does not accept the experiment. Chaos scenarios need Chaos Mesh, which "
+        "make chaos-install installs. kubectl check failed"
+    )
+
+
+def test_the_experiment_is_removed_when_applying_it_fails() -> None:
+    clients = chaos_clients()
+    cluster = FakeCluster(fail="apply", fail_apply_after=1)
+
+    result = evaluator(cluster, clients).run([CHAOS], [fake_model("good", clients)], runs=1)
+
+    assert cluster.calls[-3:] == [
+        ("apply", CHAOS_NAMESPACE),
+        ("remove", CHAOS_NAMESPACE),
+        ("teardown", CHAOS_NAMESPACE),
+    ]
+    assert result.records[0].error == "kubectl apply failed"
+
+
+def test_a_failed_removal_is_reported_and_the_namespace_is_still_deleted() -> None:
+    clients = chaos_clients()
+    cluster = FakeCluster(fail="remove")
+
+    result = evaluator(cluster, clients).run([CHAOS], [fake_model("good", clients)], runs=1)
+
+    assert cluster.calls[-2:] == [("remove", CHAOS_NAMESPACE), ("teardown", CHAOS_NAMESPACE)]
+    assert result.records[0].status == "scored"
+    assert result.cleanup_failures == [
+        "The experiment in the namespace eval-container-kill was not removed: kubectl remove failed"
     ]
     assert not result.succeeded

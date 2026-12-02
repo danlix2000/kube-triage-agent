@@ -74,6 +74,50 @@ def test_apply_creates_the_labeled_namespace_and_applies_the_manifest() -> None:
     assert runner.inputs[1] == "kind: Deployment\n"
 
 
+def test_apply_annotates_the_namespace_of_a_chaos_scenario() -> None:
+    runner = FakeRunner()
+
+    Kubectl("ctx", runner=runner).apply(
+        "eval-backend-partition",
+        "kind: NetworkChaos\n",
+        annotations={"chaos-mesh.org/inject": "enabled"},
+    )
+
+    namespace = json.loads(runner.inputs[0] or "")
+    assert namespace["metadata"]["annotations"] == {"chaos-mesh.org/inject": "enabled"}
+    assert namespace["metadata"]["labels"] == {"app.kubernetes.io/managed-by": "kube-triage-eval"}
+
+
+def test_check_asks_the_server_without_changing_anything() -> None:
+    runner = FakeRunner()
+
+    Kubectl("ctx", runner=runner).check("eval-backend-partition", "kind: NetworkChaos\n")
+
+    assert runner.commands == [
+        [
+            "kubectl",
+            "--context",
+            "ctx",
+            "apply",
+            "--namespace=eval-backend-partition",
+            "--dry-run=server",
+            "--filename=-",
+        ]
+    ]
+    assert runner.inputs == ["kind: NetworkChaos\n"]
+
+
+def test_remove_deletes_the_experiment_and_waits_for_its_dependents() -> None:
+    runner = FakeRunner()
+
+    Kubectl("ctx", runner=runner).remove("eval-container-kill", "kind: Workflow\n")
+
+    (command,) = runner.commands
+    assert command[3:6] == ["delete", "--namespace=eval-container-kill", "--filename=-"]
+    assert {"--ignore-not-found", "--cascade=foreground", "--wait=true"} <= set(command)
+    assert runner.inputs == ["kind: Workflow\n"]
+
+
 def test_teardown_deletes_only_a_namespace_of_the_evaluation() -> None:
     runner = FakeRunner()
 

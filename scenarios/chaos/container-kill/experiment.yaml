@@ -1,0 +1,27 @@
+# Kills the backend container every 30 seconds for 10 minutes. A PodChaos with the action
+# container-kill kills once, so a Schedule repeats it, and the deadline of the workflow
+# ends the Schedule. The selectors name no namespace, so Chaos Mesh selects only pods in
+# the namespace of the experiment.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Workflow
+metadata:
+  name: container-kill
+  namespace: chaos-demo
+spec:
+  entry: kill-backend-repeatedly
+  templates:
+    - name: kill-backend-repeatedly
+      templateType: Schedule
+      deadline: 10m
+      schedule:
+        schedule: "@every 30s"
+        concurrencyPolicy: Forbid
+        historyLimit: 2
+        type: PodChaos
+        podChaos:
+          action: container-kill
+          mode: all
+          containerNames: ["backend"]
+          selector:
+            labelSelectors:
+              app.kubernetes.io/name: backend

@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help install hooks lint format test coverage check-style chart-check terraform-check \
-	prereqs cluster monitoring metrics-server prometheus alertmanager grafana clean \
+	prereqs cluster monitoring metrics-server chaos-install chaos-uninstall \
+	prometheus alertmanager grafana clean \
 	scenarios scenario scenario-reset eval run send-test-alert \
 	image load deploy logs undeploy up rbac-check ollama-bridge \
 	aws-prereqs aws-up aws-down
@@ -50,6 +51,12 @@ monitoring: ## Install kube-prometheus-stack and the demo alert rules
 
 metrics-server: ## Install metrics-server, which the hpa-maxed scenario needs
 	@sh scripts/metrics_server.sh
+
+chaos-install: ## Install Chaos Mesh, which the chaos scenarios need, into the kind cluster
+	@sh scripts/chaos_mesh.sh install
+
+chaos-uninstall: ## Delete every Chaos Mesh experiment, then remove Chaos Mesh and its CRDs
+	@sh scripts/chaos_mesh.sh uninstall
 
 prometheus: ## Port-forward Prometheus to http://localhost:9090
 	@sh scripts/port_forward.sh prometheus

@@ -39,7 +39,7 @@ Every action is pinned to a full commit SHA, and every job requests only the per
 
 ## Evaluation
 
-`make eval` measures how well a model diagnoses the scenarios on the kind cluster. It is not part of the checks, because it needs a cluster and, for a real model, a model endpoint. [evaluation.md](evaluation.md) describes how to run it and how to read the results.
+`make eval` measures how well a model diagnoses the scenarios on the kind cluster. It is not part of the checks, because it needs a cluster and, for a real model, a model endpoint. The chaos scenarios also need Chaos Mesh, which `make chaos-install` installs and `make chaos-uninstall` removes. [evaluation.md](evaluation.md) describes how to run it and how to read the results.
 
 ## Cutting a release
 

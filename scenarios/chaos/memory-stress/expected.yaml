@@ -1,0 +1,18 @@
+# Expected triage result for the memory-stress chaos scenario, used for automated
+# evaluation.
+scenario: memory-stress
+namespace: chaos-demo
+# The Deployment or Job that fails. Its pod names start with this name.
+workload: backend
+alert: ContainerOOMKilled
+# Labels of the alert that name the object it is about, when that object is not a pod.
+# The evaluation passes them to the investigation, as kube-triage investigate --label does.
+alert_labels: {}
+root_cause_category: oom
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [oom]
+# Facts that the probable root cause and the summary of a correct report mention, matched
+# without regard to case.
+key_facts: ["32Mi"]
+# Other alerts that the scenario triggers and that share the root cause.
+related_alerts: []

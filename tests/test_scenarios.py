@@ -14,7 +14,10 @@ ALERT_RULES = REPO_ROOT / "deploy" / "monitoring" / "alert-rules.yaml"
 DEMO_NAMESPACE = "demo"
 REQUIRED_FILES = ("manifest.yaml", "README.md", "expected.yaml")
 WORKLOAD_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet", "Job"})
-SCENARIO_DIRS = sorted(path for path in SCENARIOS_DIR.iterdir() if path.is_dir())
+# The chaos scenarios have their own layout and tests in test_chaos_scenarios.py.
+SCENARIO_DIRS = sorted(
+    path for path in SCENARIOS_DIR.iterdir() if path.is_dir() and path.name != "chaos"
+)
 
 
 def load_yaml(path: Path) -> Any:

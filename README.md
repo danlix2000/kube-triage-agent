@@ -225,6 +225,16 @@ Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespac
 
 `hpa-maxed` needs metrics-server, which `make metrics-server` installs into the kind cluster. Node pressure has no scenario, because exhausting the memory, disk, or process IDs of a node would strain the machine that runs kind. [scenarios/README.md](scenarios/README.md) lists the acceptable categories and the key facts that a correct report names for each scenario.
 
+The chaos scenarios break a healthy frontend and backend while they run, with [Chaos Mesh](https://chaos-mesh.org) experiments, which is closer to real incidents. `make chaos-install` installs Chaos Mesh into the kind cluster, restricted to the namespaces of the scenarios, and `make eval` runs them like the others:
+
+| Scenario | What breaks | Expected alert | Root cause category |
+| --- | --- | --- | --- |
+| [backend-partition](scenarios/chaos/backend-partition/README.md) | A network partition cuts the frontend off from the backend, so the frontend fails its readiness probe | `PodNotReady` | `dependency_failure` |
+| [memory-stress](scenarios/chaos/memory-stress/README.md) | A memory stress pushes the backend container past its memory limit | `ContainerOOMKilled` | `oom` |
+| [container-kill](scenarios/chaos/container-kill/README.md) | The backend container is killed every 30 seconds, which its evidence cannot attribute to a cause | `ContainerCrashLooping` | `unknown` |
+
+[docs/evaluation.md](docs/evaluation.md#chaos-scenarios) describes the Chaos Mesh setup and its safety limits.
+
 How to run them depends on the path:
 
 - **Paths A and B.** `make scenarios` lists them, `make scenario NAME=<name>` applies one, and `make scenario-reset` deletes the `demo` namespace with every scenario in it. In Path A, the alert reaches the agent about two minutes after the scenario starts. In Path B, investigate the pod, or the Job, claim, autoscaler, or Service of the scenario, from your terminal, as [Path B](docs/path-b-kind-bedrock.md#investigate-the-pod) shows.
@@ -234,7 +244,7 @@ How to run them depends on the path:
 ## Security model
 
 - **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, workloads, Jobs, CronJobs, autoscalers, PersistentVolumeClaims, StorageClasses, Services, and EndpointSlices, as [deployment.md](docs/deployment.md#rbac) lists. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
-- **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets. Only the evaluation harness, `kube-triage eval`, changes a cluster: it applies its scenarios with kubectl and your own credentials in namespaces that it labels, and deletes them afterwards.
+- **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets. Only the evaluation harness, `kube-triage eval`, changes a cluster: it applies its scenarios and chaos experiments with kubectl and your own credentials in namespaces that it labels, and deletes them afterwards.
 - **No automatic actions.** Suggested commands are text for a human, marked as not executed. Every tool is bound to the namespace of the alert.
 - **Untrusted input stays data.** Log lines and events can be written by anyone who runs a workload. The system prompt tells the model to treat them as data, and the model can only call the read-only tools.
 - **Redaction before the model.** Tokens, keys, passwords, and Slack webhook URLs are removed from every tool output, the report, and the log. Environment variable values are never collected.
@@ -263,7 +273,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#qu
 | [docs/notifications.md](docs/notifications.md) | Slack setup, the message format, and deduplication |
 | [docs/llm-providers.md](docs/llm-providers.md) | Providers, models, cost, and the complete Amazon Bedrock setup |
 | [docs/architecture.md](docs/architecture.md) | Components, the sequence of an investigation, data flow, and failure handling |
-| [docs/evaluation.md](docs/evaluation.md) | How `kube-triage eval` measures and compares models on the scenarios, and how to read the results |
+| [docs/evaluation.md](docs/evaluation.md) | How `kube-triage eval` measures and compares models on the scenarios, the Chaos Mesh setup of the chaos scenarios, and how to read the results |
 | [docs/design-decisions.md](docs/design-decisions.md) | Why the agent is built the way it is |
 | [docs/deployment.md](docs/deployment.md) | The container image, the Helm chart, and the AWS infrastructure |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Known problems and their fixes |
@@ -274,7 +284,8 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#qu
 ```text
 src/kube_triage_agent/   the agent, the webhook server, the tools, and the CLI
 tests/                   unit tests, which never call a real model, cluster, or endpoint
-scenarios/               the demo scenarios with their expected results
+scenarios/               the demo scenarios and the chaos scenarios with their expected results
+deploy/chaos-mesh/       the Chaos Mesh values for the chaos scenarios
 deploy/helm/             the Helm chart
 deploy/kind/             the kind cluster and the agent values for it
 deploy/monitoring/       the kube-prometheus-stack values and the demo alert rules
@@ -289,7 +300,6 @@ The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `ma
 
 - **GitOps pull request remediation.** Turn the remediation steps into a pull request against the Git repository that defines the workload, so that a human reviews and merges the fix while the agent keeps its read-only access to the cluster.
 - **MCP server integration.** Expose the read-only tools as a Model Context Protocol server, so that other agents and assistants can use them, and let the agent use evidence from other MCP servers.
-- **Chaos-based evaluation.** Inject failures with a chaos engineering tool into running workloads, in addition to the scenarios that `kube-triage eval` applies, so that the evaluation covers failures with more noise and more than one symptom.
 - **Runbook retrieval.** Retrieve the runbooks and past incident notes that match an alert, and give them to the model as additional evidence.
 
 ## License
