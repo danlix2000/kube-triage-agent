@@ -144,7 +144,9 @@ make scenario NAME=job-failure
 uv run kube-triage investigate --namespace demo --alert-name JobFailed --label job_name=invoice-export
 ```
 
-The Job reaches its backoff limit about a minute and a half after the scenario starts, so wait that long before you run the investigation. The report starts with `Triage report: JobFailed on Job demo/invoice-export`, and the agent reads the logs of the failed pods of the Job. [scenarios/README.md](../scenarios/README.md#investigate-a-scenario-from-your-terminal) shows the label for each kind of object.
+The Job reaches its backoff limit about a minute and a half after the scenario starts, so wait that long before you run the investigation. The report starts with `Triage report: JobFailed on Job demo/invoice-export`, and the agent reads the logs of the failed pods of the Job. [scenarios/README.md](../scenarios/README.md#investigate-a-scenario-from-your-terminal) shows the label for each kind of object. `hpa-maxed` needs metrics-server, so run `make metrics-server` once before you apply it.
+
+To measure how well the model diagnoses every scenario, including the chaos scenarios, run `make eval` with the same AWS profile, as [evaluation.md](evaluation.md#amazon-bedrock) shows.
 
 ### Run the webhook server
 

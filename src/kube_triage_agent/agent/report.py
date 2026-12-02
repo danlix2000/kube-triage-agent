@@ -186,12 +186,8 @@ def _service_detail(service: ServiceEndpoints) -> str:
     if isinstance(service.selected_pods, int):
         selector = ",".join(f"{key}={value}" for key, value in sorted(service.selector.items()))
         detail += f", and its selector {selector} matches {service.selected_pods} pods"
-    if service.pod_label_values:
-        found = "; ".join(
-            f"{key} is {', '.join(values) or 'not set'}"
-            for key, values in sorted(service.pod_label_values.items())
-        )
-        detail += f". On the pods of the namespace, {found}"
+    for key, values in sorted((service.pod_label_values or {}).items()):
+        detail += f". On the pods of the namespace, {key} is {', '.join(values) or 'not set'}"
     return detail + "."
 
 

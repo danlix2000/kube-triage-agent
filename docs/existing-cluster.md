@@ -6,7 +6,7 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 
 ## What you get
 
-- The agent in the `kube-triage` namespace, with a read-only service account that can never read Secrets or change resources.
+- The agent in the `kube-triage` namespace, with a read-only service account that can never read Secrets or change resources. [deployment.md](deployment.md#rbac) lists every resource that it reads.
 - Optionally, a PrometheusRule with the ten triage alert rules, labeled `triage: enabled`, for containers, volume claims, Jobs, autoscalers, Services, and nodes, with durations suited to production: for example, a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
 - Optionally, an AlertmanagerConfig that routes the triage alerts to the agent.
 - Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting` for pods, `KubeJobFailed` for Jobs, `KubeHpaMaxedOut` for autoscalers, `KubePersistentVolumeFillingUp` for volume claims, and `KubeNodeNotReady` for nodes, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload. [architecture.md](architecture.md#gather_evidence) lists the evidence for each alert.

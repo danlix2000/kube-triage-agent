@@ -244,7 +244,9 @@ make scenarios
 make scenario NAME=oomkilled
 ```
 
-The agent investigates an alert with the same fingerprint only once within 30 minutes, as [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) explains.
+The agent investigates an alert with the same fingerprint only once within 30 minutes, as [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) explains. `hpa-maxed` needs metrics-server, so run `make metrics-server` once before you apply it.
+
+To measure how well the model diagnoses every scenario, including the chaos scenarios, run `make eval` as [evaluation.md](evaluation.md#ollama) shows. Run `make undeploy` first, so that the agent in the cluster does not investigate the scenarios of the evaluation as well.
 
 ### Investigate from your machine
 

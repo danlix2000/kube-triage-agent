@@ -315,7 +315,7 @@ def _observe_pods(clients: K8sClients, scenario: Scenario) -> Observation:
         ):
             continue
         return AlertTarget(scenario.namespace, pod=pod.name, container=container.name)
-    return "; ".join(_describe_pod(pod) for pod in pods)
+    return ", and ".join(_describe_pod(pod) for pod in pods)
 
 
 def _job_state(clients: K8sClients, subject: AlertSubject) -> str | None:

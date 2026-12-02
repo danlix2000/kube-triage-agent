@@ -192,6 +192,7 @@ The make targets read these variables:
 | `AGENT_IMAGE` | `make image`, `make load`, `make deploy` | `kube-triage-agent:dev` | Name and tag of the agent image |
 | `AGENT_PLATFORM` | `make image` | the local platform | Platform of the image, such as `linux/amd64` |
 | `MONITORING_VALUES` | `make monitoring`, `make up` | none | Extra values file for the kube-prometheus-stack |
+| `ARGS` | `make eval` | none | Options of `kube-triage eval`, such as `--model fake --scenario crashloop`, as [docs/evaluation.md](docs/evaluation.md#run-the-evaluation) lists |
 
 Run `make` to list every target with a short description.
 
@@ -293,7 +294,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#qu
 ## Development
 
 ```text
-src/kube_triage_agent/   the agent, the webhook server, the tools, and the CLI
+src/kube_triage_agent/   the agent, the webhook server, the tools, the evaluation harness, and the CLI
 tests/                   unit tests, which never call a real model, cluster, or endpoint
 scenarios/               the demo scenarios and the chaos scenarios with their expected results
 deploy/chaos-mesh/       the Chaos Mesh values for the chaos scenarios

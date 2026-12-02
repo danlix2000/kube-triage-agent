@@ -133,6 +133,21 @@ def test_a_crash_loop_is_not_visible_before_a_restart() -> None:
     )
 
 
+def test_the_observation_of_several_pods_joins_them_without_a_semicolon() -> None:
+    clients, mocks = make_api()
+    mocks.core.list_namespaced_pod.return_value = pods(
+        healthy_pod("payments-api-7fd767d755-fxhq5"), healthy_pod("payments-api-7fd767d755-k2m9p")
+    )
+
+    observation = observe_failure(clients, CRASHLOOP)
+
+    assert observation == (
+        "pod payments-api-7fd767d755-fxhq5 is Running and container payments-api is running "
+        "with 0 restarts, and pod payments-api-7fd767d755-k2m9p is Running and container "
+        "payments-api is running with 0 restarts"
+    )
+
+
 def test_pods_of_other_workloads_are_ignored() -> None:
     clients, mocks = make_api()
     mocks.core.list_namespaced_pod.return_value = pods(crashloop_pod("orders-api-1"))
