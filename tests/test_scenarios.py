@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
-from kube_triage_agent.agent.subject import PLANNED_ALERTS
+from kube_triage_agent.agent.subject import KNOWN_ALERTS, PLANNED_ALERTS, find_subject
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = REPO_ROOT / "scenarios"
@@ -80,6 +80,22 @@ def test_expected_result_lists_acceptable_categories_and_key_facts(scenario_dir:
     assert set(acceptable) <= category_names() - {"unknown"}
     assert facts
     assert all(isinstance(fact, str) and fact.strip() for fact in facts)
+
+
+@pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)
+def test_alert_labels_name_an_object_of_the_scenario(scenario_dir: Path) -> None:
+    # An alert about a pod names a pod of the workload. Any other alert names its object
+    # with labels, as its alert rule does, and the scenario creates that object.
+    expected = load_yaml(scenario_dir / "expected.yaml")
+    labels = expected["alert_labels"]
+
+    if expected["alert"] in KNOWN_ALERTS:
+        assert labels == {}
+        return
+    subject = find_subject(expected["alert"], DEMO_NAMESPACE, None, labels)
+    assert subject is not None
+    objects = {(doc["kind"], doc["metadata"]["name"]) for doc in load_manifest(scenario_dir)}
+    assert (subject.kind, subject.name) in objects
 
 
 @pytest.mark.parametrize("scenario_dir", SCENARIO_DIRS, ids=lambda path: path.name)

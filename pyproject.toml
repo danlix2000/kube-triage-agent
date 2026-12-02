@@ -26,6 +26,7 @@ dependencies = [
     "prometheus-client>=0.26.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.4",
     "typer>=0.29.3",
     "uvicorn>=0.55.0",
 ]
@@ -58,7 +59,6 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "pyyaml>=6.0.4",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261122",
 ]

@@ -17,6 +17,7 @@ from kube_triage_agent.agent import (
     parse_alert,
 )
 from kube_triage_agent.agent.models import KeyEvidence, ReportMetadata
+from kube_triage_agent.evaluation import ClusterError, NamespaceInUseError, Scenario
 from kube_triage_agent.k8s import K8sClients
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
@@ -640,3 +641,60 @@ def endpoint_slice(
         endpoints=list(endpoints),
         ports=[k8s.DiscoveryV1EndpointPort(name="tcp", port=5432, protocol="TCP")],
     )
+
+
+def eval_scenario(
+    name: str = "crashloop",
+    *,
+    alert: str = "ContainerCrashLooping",
+    workload: str = "payments-api",
+    categories: tuple[RootCauseCategory, ...] = (RootCauseCategory.MISSING_CONFIG,),
+    key_facts: tuple[str, ...] = ("DATABASE_URL",),
+    alert_labels: dict[str, str] | None = None,
+) -> Scenario:
+    """A scenario of the evaluation with one Deployment in the demo namespace."""
+    return Scenario(
+        name=name,
+        workload=workload,
+        alert=alert,
+        acceptable_categories=categories,
+        key_facts=key_facts,
+        alert_labels=alert_labels or {},
+        documents=(
+            {
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "metadata": {"name": workload, "namespace": "demo"},
+            },
+        ),
+    )
+
+
+class FakeCluster:
+    """A ScenarioCluster that records its calls instead of running kubectl.
+
+    fail names the step that raises: prepare raises NamespaceInUseError, and apply and
+    teardown raise ClusterError.
+    """
+
+    def __init__(self, fail: str | None = None) -> None:
+        self.fail = fail
+        self.calls: list[tuple[str, str]] = []
+        self.manifests: list[str] = []
+
+    def _step(self, step: str, namespace: str) -> None:
+        self.calls.append((step, namespace))
+        if self.fail == "prepare" and step == "prepare":
+            raise NamespaceInUseError(f"The namespace {namespace} exists.")
+        if self.fail == step:
+            raise ClusterError(f"kubectl {step} failed")
+
+    def prepare(self, namespace: str) -> None:
+        self._step("prepare", namespace)
+
+    def apply(self, namespace: str, manifest: str) -> None:
+        self.manifests.append(manifest)
+        self._step("apply", namespace)
+
+    def teardown(self, namespace: str) -> None:
+        self._step("teardown", namespace)

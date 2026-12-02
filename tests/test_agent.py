@@ -471,6 +471,7 @@ def test_report_parses_a_valid_reply() -> None:
     report = agent.report(report_state(agent))["triage_report"]
 
     assert report.metadata.generated_by == "llm"
+    assert report.metadata.fallback_reason is None
     assert report.metadata.report_attempts == 1
     assert report.root_cause_category.value == "missing_config"
     assert report.confidence.value == "high"
@@ -542,6 +543,7 @@ def test_report_falls_back_to_evidence_after_two_parse_failures() -> None:
 
     assert len(script.prompts) == 2
     assert report.metadata.generated_by == "fallback"
+    assert report.metadata.fallback_reason == "the model reply could not be parsed twice"
     assert report.metadata.report_attempts == 2
     assert report.root_cause_category.value == "unknown"
     assert report.confidence.value == "low"
@@ -579,6 +581,7 @@ def test_report_falls_back_when_the_model_call_fails() -> None:
     report = agent.report(report_state(agent))["triage_report"]
 
     assert report.metadata.generated_by == "fallback"
+    assert report.metadata.fallback_reason == "the model call failed: RuntimeError"
     assert report.metadata.report_attempts == 1
     assert "RuntimeError: model unavailable" in report.metadata.errors[-1]
     assert "could not connect" not in report.summary

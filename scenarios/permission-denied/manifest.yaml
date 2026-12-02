@@ -48,8 +48,9 @@ spec:
           args:
             - |
               account=/var/run/secrets/kubernetes.io/serviceaccount
-              url=https://kubernetes.default.svc/api/v1/namespaces/demo/configmaps
-              echo "inventory-sync starting, loading the warehouse settings from the ConfigMaps of namespace demo"
+              namespace=$(cat "${account}/namespace")
+              url="https://kubernetes.default.svc/api/v1/namespaces/${namespace}/configmaps"
+              echo "inventory-sync starting, loading the warehouse settings from the ConfigMaps of namespace ${namespace}"
               response=$(curl -sS --cacert "${account}/ca.crt" \
                 -H "Authorization: Bearer $(cat "${account}/token")" \
                 -w '\n%{http_code}' "${url}")

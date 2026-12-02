@@ -228,7 +228,7 @@ Asks the model for the report as JSON in the same conversation, so that a local 
 | `remediation_steps` | Steps that fix the root cause |
 | `suggested_commands` | Commands for an operator, each marked `"executed": false`. The agent never runs them. |
 | `incident` | The normalized alert |
-| `metadata` | Whether the model or the fallback wrote the report, the model, the prompt version, iterations, tool calls, the stop reason, the duration, the tokens when the provider reports them, the investigation ID, and any errors |
+| `metadata` | Whether the model or the fallback wrote the report and, for a fallback, why, the model, the prompt version, iterations, tool calls, the stop reason, the duration, the tokens when the provider reports them, the investigation ID, and any errors |
 
 The root cause categories, and when each applies:
 
