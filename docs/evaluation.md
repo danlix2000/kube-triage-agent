@@ -4,6 +4,8 @@
 
 The [chaos scenarios](#chaos-scenarios) break a healthy app while it runs, with [Chaos Mesh](https://chaos-mesh.org) experiments, instead of deploying it broken. They are closer to real incidents, and they need Chaos Mesh in the cluster.
 
+[Results](#results) shows the measured accuracy of a local and a hosted model on every scenario, and the weaknesses that the results reveal.
+
 ## What is measured
 
 Each investigation of one scenario with one model is a run. For every run, the evaluation records:
@@ -261,3 +263,93 @@ The fields of each line in `runs.jsonl`:
 A `stop_reason` of `max_iterations` or `time_limit` means that the model wanted more turns or more time than the agent allows. `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` raise those limits, as [Configuration](../README.md#configuration) lists.
 
 The CI workflow [E2E](../.github/workflows/e2e.yml) runs `make eval` with the `fake` provider for `crashloop` and `job-failure` on a kind cluster, and adds `summary.md` to the summary of the job. It checks that the harness works end to end, not the quality of a model.
+
+## Results
+
+The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
+
+### Methodology
+
+| Setting | Local model | Hosted model |
+| --- | --- | --- |
+| Model ID | `ollama:qwen3:4b-instruct` | `bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0` |
+| Model | Qwen3 with 4 billion parameters, served by Ollama | Claude Haiku 4.5 on Amazon Bedrock, through a US cross-region inference profile |
+| Runs per scenario | 1 | 3 |
+| Runs in total | 14 | 42 |
+| Hardware | A CPU-only laptop with 8 cores and no GPU | Hosted by Amazon Bedrock |
+| Prompt version | `v2` | `v2` |
+| Results | [ollama-qwen3-4b-instruct](evaluation/results/v0.2.0/ollama-qwen3-4b-instruct/) | [bedrock-claude-haiku-4-5](evaluation/results/v0.2.0/bedrock-claude-haiku-4-5/) |
+
+- **Scenarios.** Both evaluations ran every scenario: the 11 scenarios in `scenarios/` and the 3 chaos scenarios.
+- **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilization in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
+- **Separate evaluations.** Each model ran in an evaluation of its own, so the two models did not investigate the same running scenarios, and details such as restart counts differ between them.
+- **One run of the local model.** With one run per scenario, the results of `qwen3:4b-instruct` say nothing about its consistency, and a single scenario changes its accuracy by about 7 percentage points.
+- **No cost.** No prices file was used, so the results show tokens but no cost.
+
+### Summary per model
+
+| Model | Runs per scenario | Runs | Category | Root cause | Fallback | Errors | Median time | p90 time | Median tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ollama:qwen3:4b-instruct` | 1 | 14 | 57% (8/14) | 71% (10/14) | 0% (0/14) | 0 | 757.5 s | 996.5 s | 13,984 |
+| `bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0` | 3 | 42 | 86% (36/42) | 100% (42/42) | 0% (0/42) | 0 | 8.3 s | 12.7 s | 12,282 |
+
+Times and tokens are per investigation, and the times include the tool calls against the cluster. No run fell back to the report built from the evidence, and no run was an error. Two runs of `qwen3:4b-instruct`, in `container-kill` and `memory-stress`, stopped with the stop reason `context_limit`, because the conversation reached the size that `LLM_CONTEXT_WINDOW` allows for Ollama. Both reports were wrong.
+
+A root cause score of 100% means that every Haiku report named the key facts of its scenario. Key facts are text matches, so the score does not prove that every conclusion was right, as the note below the table of [wrong results](#wrong-results) shows.
+
+### Results per scenario
+
+Each cell shows how many scored runs had a correct category or root cause.
+
+| Scenario | `qwen3:4b-instruct` category | `qwen3:4b-instruct` root cause | Haiku 4.5 category | Haiku 4.5 root cause |
+| --- | --- | --- | --- | --- |
+| bad-config | 0/1 | 1/1 | 3/3 | 3/3 |
+| crashloop | 1/1 | 1/1 | 3/3 | 3/3 |
+| dependency-failure | 1/1 | 1/1 | 3/3 | 3/3 |
+| hpa-maxed | 0/1 | 0/1 | 3/3 | 3/3 |
+| imagepull | 1/1 | 1/1 | 3/3 | 3/3 |
+| job-failure | 0/1 | 1/1 | 3/3 | 3/3 |
+| no-endpoints | 1/1 | 0/1 | 3/3 | 3/3 |
+| oomkilled | 1/1 | 1/1 | 3/3 | 3/3 |
+| permission-denied | 1/1 | 1/1 | 3/3 | 3/3 |
+| pvc-pending | 1/1 | 1/1 | 1/3 | 3/3 |
+| readiness-failure | 1/1 | 1/1 | 3/3 | 3/3 |
+| backend-partition | 0/1 | 1/1 | 2/3 | 3/3 |
+| container-kill | 0/1 | 0/1 | 0/3 | 3/3 |
+| memory-stress | 0/1 | 0/1 | 3/3 | 3/3 |
+
+### Wrong results
+
+Every scenario in which a model got the category or the root cause wrong at least once:
+
+| Scenario | Model | Wrong | Reported category | Note |
+| --- | --- | --- | --- | --- |
+| bad-config | `qwen3:4b-instruct` | Category | `missing_config` | The report names `WORKER_CONCURRENCY` and its value `ten`, which the application rejects. The value is present but invalid, which is `invalid_config`. |
+| hpa-maxed | `qwen3:4b-instruct` | Both | `unknown`, with low confidence | The report states that the autoscaler is at its maximum, but blames CPU metrics that the autoscaler could not retrieve from its pods, and does not name `search-indexer`. |
+| job-failure | `qwen3:4b-instruct` | Category | `invalid_config` | The report finds the 3 invoices with a negative total in batch 2026-11 and calls the check that rejects them application configuration. The Job fails on its input data, not on its configuration. |
+| no-endpoints | `qwen3:4b-instruct` | Root cause | `dependency_failure`, which is correct | The report finds that no pod carries the label `app.kubernetes.io/name: pricing-api`, but concludes that no pricing-api pods run. It does not name the selector of the Service, which misses the running `pricing-service` pod. |
+| backend-partition | `qwen3:4b-instruct` | Category | `probe_misconfiguration` | The report claims that the backend does not serve `/healthz`. The backend serves it and stays ready. The network partition drops the traffic from the frontend, so the probe of the frontend times out. |
+| container-kill | `qwen3:4b-instruct` | Both | `probe_misconfiguration` | The first model turn asked for 5 tools, and the conversation then reached its size limit. The report blames a failing readiness probe for the restarts of the backend, although a readiness probe never restarts a container, and does not mention exit code 137. |
+| memory-stress | `qwen3:4b-instruct` | Both | `dependency_failure` | This run also stopped with `context_limit` after 5 tool calls in the first turn. The report blames a deleted Service named `backend-service`, which the demo app does not have, and mentions neither the 32Mi limit nor `OOMKilled`. |
+| pvc-pending | Haiku 4.5 | Category in 2 of 3 runs | `missing_config` in runs 1 and 3, `storage` in run 2 | All three reports name the claim `ledger-data` and the missing StorageClass `fast-ssd`. Runs 1 and 3 still chose `missing_config`, although the description of `storage` names a StorageClass that does not exist. |
+| backend-partition | Haiku 4.5 | Category in 1 of 3 runs | `probe_misconfiguration` in run 3, `dependency_failure` in runs 1 and 2 | Run 3 saw the probe time out while the backend had a ready endpoint, and concluded that the health check path did not work. Run 2 found the NetworkChaos experiment and named it. |
+| container-kill | Haiku 4.5 | Category in 3 of 3 runs | `oom` | Every report names exit code 137 and the 32Mi limit, then reads the exit code as an out-of-memory kill. The container ends with the reason `Error`, not `OOMKilled`, as [its README](../scenarios/chaos/container-kill/README.md#why-the-expected-category-is-unknown) explains, so the evidence does not identify the cause. |
+
+A correct score can also hide a weak conclusion. Haiku run 1 of `no-endpoints` scored a correct root cause because it mentions the selector, but it concludes that the pricing-api Deployment is missing, much like the `qwen3:4b-instruct` report that scored as wrong. Runs 2 and 3 name the selector that does not match the `pricing-service` pod.
+
+### Known limitations
+
+The results show these systematic weaknesses of the agent with prompt version `v2` and without metrics evidence:
+
+- **A neighboring category.** A model can describe the cause correctly and still choose the category next to the right one. `qwen3:4b-instruct` chose `missing_config` instead of `invalid_config` in `bad-config`, where the value is present but invalid, and Haiku chose `missing_config` instead of `storage` in 2 of 3 runs of `pvc-pending`. The root cause was correct in all of these runs, so the category is the weaker part of these reports.
+- **The cause instead of the failure type.** `job_failure` names a type of failure, while most other categories name a cause. Given a Job whose logs show why it failed, `qwen3:4b-instruct` chose the cause category `invalid_config`, although the Job rejected its input data, not its configuration. Haiku chose `job_failure` in all 3 runs.
+- **Blaming the probe.** A failing readiness probe is not always a probe problem. In `backend-partition`, the probe of the frontend calls a healthy backend and times out because of the network partition. Both models chose `probe_misconfiguration` there, `qwen3:4b-instruct` in its only run and Haiku in 1 of 3 runs. In these reports, the models treated the failing probe as the fault instead of asking why it fails.
+- **A specific category instead of `unknown`.** When the evidence does not show the cause, the correct category is `unknown`. In `container-kill`, Haiku reported exit code 137 correctly in every run, and still chose `oom` with high confidence every time, although the container was not OOMKilled. Confidence does not mark these mistakes: 11 of the 12 runs with a wrong category reported high confidence, as did all 44 runs with a correct category. The one low confidence was the `unknown` of `qwen3:4b-instruct` in `hpa-maxed`, where the evidence did show the cause.
+- **Inconsistent categories across runs.** The same model can choose different categories for the same scenario. Haiku chose `missing_config` twice and `storage` once in `pvc-pending`, for reports that state the same cause in nearly the same words, and `dependency_failure` twice and `probe_misconfiguration` once in `backend-partition`. The root cause was correct in all six runs. The agent investigates each alert once, so a single report can land on either category. The results of `qwen3:4b-instruct`, with one run per scenario, cannot show this.
+
+### Open questions
+
+The expected results of two scenarios may be too strict:
+
+- **pvc-pending.** Should `missing_config` be acceptable? Every Haiku report identified the StorageClass `fast-ssd` that does not exist, and a StorageClass that a claim names but that does not exist can be read as missing configuration. The descriptions in [scenarios/categories.yaml](../scenarios/categories.yaml) assign it to `storage`, so the alternative is a description of `missing_config` that limits it to the configuration of the application.
+- **job-failure.** Should a Job that fails on its input data accept a cause category? No category describes input data that the application rejects, so `job_failure` is the only category that fits, and `qwen3:4b-instruct` chose `invalid_config` instead. A category for rejected input data, or an `invalid_config` that covers it, would change what the scenario expects.

@@ -146,12 +146,12 @@ It prints the chart with its `version` and `appVersion`. If it fails with `not f
 Build the image for the architecture of your nodes, which `kubectl get nodes --label-columns kubernetes.io/arch` shows as `amd64` or `arm64`, and push it to a registry that the cluster can pull from:
 
 ```sh
-IMAGE=YOUR_REGISTRY/kube-triage-agent:0.1.0
+IMAGE=YOUR_REGISTRY/kube-triage-agent:0.2.0
 AGENT_IMAGE="$IMAGE" AGENT_PLATFORM=linux/amd64 make image
 docker push "$IMAGE"
 ```
 
-Replace `YOUR_REGISTRY` with the host and path of your registry, such as `registry.example.com/platform`, and log in to it with `docker login` first. Use `linux/arm64` for arm64 nodes. Then set `image.repository` to the part of `$IMAGE` before the colon and `image.tag` to `0.1.0`.
+Replace `YOUR_REGISTRY` with the host and path of your registry, such as `registry.example.com/platform`, and log in to it with `docker login` first. Use `linux/arm64` for arm64 nodes. Then set `image.repository` to the part of `$IMAGE` before the colon and `image.tag` to `0.2.0`.
 
 For Amazon ECR, create the repository and log in, then use the repository URL as the registry. Nodes of an EKS cluster in the same account can pull from it without a pull secret:
 
@@ -162,7 +162,7 @@ aws ecr create-repository --region "$REGION" --repository-name kube-triage-agent
   --image-scanning-configuration scanOnPush=true
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
-IMAGE="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/kube-triage-agent:0.1.0"
+IMAGE="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/kube-triage-agent:0.2.0"
 ```
 
 `YOUR_CLUSTER_REGION` is the region of your cluster, such as `us-east-1`. Then build and push with the two commands above. For another private registry, create a pull secret in the `kube-triage` namespace and list it in `imagePullSecrets`:
@@ -178,12 +178,12 @@ kubectl --namespace kube-triage create secret docker-registry registry-credentia
 A kind cluster cannot pull from your Docker daemon. Build the image and load it into the nodes instead, where `kind get clusters` lists the name of your cluster:
 
 ```sh
-IMAGE=kube-triage-agent:0.1.0
+IMAGE=kube-triage-agent:0.2.0
 AGENT_IMAGE="$IMAGE" make image
 kind load docker-image "$IMAGE" --name YOUR_KIND_CLUSTER
 ```
 
-Then set `image.repository` to `kube-triage-agent` and `image.tag` to `0.1.0`. The default pull policy `IfNotPresent` uses the loaded image.
+Then set `image.repository` to `kube-triage-agent` and `image.tag` to `0.2.0`. The default pull policy `IfNotPresent` uses the loaded image.
 
 ## LLM options
 
