@@ -86,3 +86,53 @@ jobs:
           echo "Alerts in Alertmanager:"
           kubectl --context "$KUBE_CONTEXT" get --raw \
             "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts"
+
+  eval:
+    name: Evaluation harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.3
+          install_only: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.11"
+
+      - name: Raise the inotify limits for the kind nodes
+        run: sudo sysctl --write fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+
+      - name: Create the kind cluster
+        run: make cluster
+
+      # The fake provider proves that the harness works end to end. It does not measure the
+      # quality of a model, so its reports are expected to score as wrong.
+      - name: Evaluate two scenarios with the fake LLM provider
+        run: make eval ARGS="--model fake --scenario crashloop --scenario job-failure --output eval-results/ci"
+
+      - name: Add the summary to the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f eval-results/ci/summary.md ]
+          then
+            cat eval-results/ci/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Show the cluster state
+        if: ${{ failure() }}
+        run: |
+          kubectl --context "$KUBE_CONTEXT" get namespaces
+          kubectl --context "$KUBE_CONTEXT" get pods --all-namespaces --output wide
+          kubectl --context "$KUBE_CONTEXT" get events --all-namespaces --sort-by .lastTimestamp

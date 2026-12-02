@@ -4,11 +4,14 @@ namespace: demo
 # The Deployment or Job that fails. Its pod names start with this name.
 workload: orders-api
 alert: PodNotReady
+# Labels of the alert that name the object it is about, when that object is not a pod.
+# The evaluation passes them to the investigation, as kube-triage investigate --label does.
+alert_labels: {}
 root_cause_category: dependency_failure
 # Every category that a correct report may name, including root_cause_category.
 acceptable_categories: [dependency_failure]
-# Facts that the probable root cause of a correct report mentions, matched without regard
-# to case.
+# Facts that the probable root cause and the summary of a correct report mention, matched
+# without regard to case.
 key_facts: ["inventory-service"]
 # Other alerts that the scenario triggers and that share the root cause.
 related_alerts: []

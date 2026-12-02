@@ -207,7 +207,7 @@ echo 'KUBE_TRIAGE_DEDUP_COOLDOWN_MINUTES=60' >> .env
 
 ## Demo scenarios
 
-Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespace in a common way and triggers one of the demo alert rules. They only simulate incidents, for demos and for evaluating the agent.
+Each scenario in [scenarios](scenarios) breaks a workload in the `demo` namespace in a common way and triggers one of the demo alert rules. They only simulate incidents, for demos and for evaluating the agent. `make eval` applies each scenario in a namespace of its own, investigates it with one or more models, and reports the accuracy, duration, tokens, and cost of each model, as [docs/evaluation.md](docs/evaluation.md) describes.
 
 | Scenario | What breaks | Expected alert | Root cause category |
 | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ How to run them depends on the path:
 ## Security model
 
 - **Read-only Kubernetes access.** The ClusterRole allows only `get`, `list`, and `watch` on pods, pod logs, events, nodes, workloads, Jobs, CronJobs, autoscalers, PersistentVolumeClaims, StorageClasses, Services, and EndpointSlices, as [deployment.md](docs/deployment.md#rbac) lists. It excludes Secrets, exec, port-forward, and every write. ConfigMaps are excluded unless `rbac.readConfigMaps` is set. `make rbac-check` proves this on a live cluster.
-- **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets.
+- **Read-only code.** The agent uses the Kubernetes Python client with explicit read calls, never kubectl or a shell. A test fails on any call that would create, change, delete, connect to, or read Secrets. Only the evaluation harness, `kube-triage eval`, changes a cluster: it applies its scenarios with kubectl and your own credentials in namespaces that it labels, and deletes them afterwards.
 - **No automatic actions.** Suggested commands are text for a human, marked as not executed. Every tool is bound to the namespace of the alert.
 - **Untrusted input stays data.** Log lines and events can be written by anyone who runs a workload. The system prompt tells the model to treat them as data, and the model can only call the read-only tools.
 - **Redaction before the model.** Tokens, keys, passwords, and Slack webhook URLs are removed from every tool output, the report, and the log. Environment variable values are never collected.
@@ -252,7 +252,7 @@ How to run them depends on the path:
 | Amazon EKS with Bedrock | Claude Haiku 4.5 through EKS Pod Identity | Automatically, from Alertmanager to the agent in the cluster | EKS 1.37, Terraform 1.14, AWS provider 6 |
 | An existing cluster with the kube-prometheus-stack, installed with Path D | `qwen3:4b-instruct` on an existing Ollama endpoint | Automatically, from the PrometheusRule and the AlertmanagerConfig of the chart | kind 0.33.0, Kubernetes 1.37, kube-prometheus-stack 94.2.1, Prometheus Operator 0.95 |
 
-On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#quick-start) shows. The agent then allows 900 seconds per model request by default. The end-to-end workflow in CI creates a kind cluster on every pull request, deploys the agent with the `fake` provider, applies the crashloop scenario, and waits for the completed investigation.
+On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#quick-start) shows. The agent then allows 900 seconds per model request by default. The end-to-end workflow in CI creates a kind cluster on every pull request, deploys the agent with the `fake` provider, applies the crashloop scenario, and waits for the completed investigation. A second job runs the evaluation harness with the `fake` provider on two scenarios.
 
 ## Documentation
 
@@ -263,6 +263,7 @@ On a laptop CPU without a GPU, use `qwen3:4b-instruct`, as the [Quick start](#qu
 | [docs/notifications.md](docs/notifications.md) | Slack setup, the message format, and deduplication |
 | [docs/llm-providers.md](docs/llm-providers.md) | Providers, models, cost, and the complete Amazon Bedrock setup |
 | [docs/architecture.md](docs/architecture.md) | Components, the sequence of an investigation, data flow, and failure handling |
+| [docs/evaluation.md](docs/evaluation.md) | How `kube-triage eval` measures and compares models on the scenarios, and how to read the results |
 | [docs/design-decisions.md](docs/design-decisions.md) | Why the agent is built the way it is |
 | [docs/deployment.md](docs/deployment.md) | The container image, the Helm chart, and the AWS infrastructure |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Known problems and their fixes |
@@ -288,7 +289,7 @@ The project uses Python 3.12 with uv, ruff, mypy in strict mode, and pytest. `ma
 
 - **GitOps pull request remediation.** Turn the remediation steps into a pull request against the Git repository that defines the workload, so that a human reviews and merges the fix while the agent keeps its read-only access to the cluster.
 - **MCP server integration.** Expose the read-only tools as a Model Context Protocol server, so that other agents and assistants can use them, and let the agent use evidence from other MCP servers.
-- **Chaos-based evaluation harness.** Inject failures with a chaos engineering tool, compare each report with the expected root cause category of the scenario, and track the accuracy, duration, and cost of each model.
+- **Chaos-based evaluation.** Inject failures with a chaos engineering tool into running workloads, in addition to the scenarios that `kube-triage eval` applies, so that the evaluation covers failures with more noise and more than one symptom.
 - **Runbook retrieval.** Retrieve the runbooks and past incident notes that match an alert, and give them to the model as additional evidence.
 
 ## License

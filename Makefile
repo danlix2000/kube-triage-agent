@@ -2,7 +2,7 @@
 
 .PHONY: help install hooks lint format test coverage check-style chart-check terraform-check \
 	prereqs cluster monitoring metrics-server prometheus alertmanager grafana clean \
-	scenarios scenario scenario-reset run send-test-alert \
+	scenarios scenario scenario-reset eval run send-test-alert \
 	image load deploy logs undeploy up rbac-check ollama-bridge \
 	aws-prereqs aws-up aws-down
 
@@ -71,6 +71,9 @@ scenario: ## Apply one failure scenario, for example make scenario NAME=crashloo
 
 scenario-reset: ## Delete the demo namespace and every scenario in it
 	@sh scripts/scenarios.sh reset
+
+eval: ## Evaluate the agent on the scenarios in the kind cluster, for example make eval ARGS="--model fake"
+	@sh scripts/eval.sh $(ARGS)
 
 run: ## Start the webhook server on http://localhost:8080
 	uv run --locked kube-triage serve

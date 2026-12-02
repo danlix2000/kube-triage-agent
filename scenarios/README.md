@@ -1,6 +1,6 @@
 # Failure scenarios
 
-Each folder in this directory reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules, so that the agent has real alerts to investigate in a demo or a test, and their expected results allow automated evaluation of the agent. The [Demo scenarios](../README.md#demo-scenarios) table in the README lists each scenario with what breaks, its expected alert, and its root cause category, and shows the commands that apply them.
+Each folder in this directory reproduces one common Kubernetes failure in the `demo` namespace. The scenarios trigger the demo alert rules, so that the agent has real alerts to investigate in a demo or a test, and their expected results allow automated evaluation of the agent with `make eval`, as [docs/evaluation.md](../docs/evaluation.md) describes. The [Demo scenarios](../README.md#demo-scenarios) table in the README lists each scenario with what breaks, its expected alert, and its root cause category, and shows the commands that apply them.
 
 ## Scenarios
 
@@ -42,9 +42,10 @@ Most workloads use the `busybox` image. `permission-denied` uses `curlimages/cur
 | `namespace` | The namespace of the failing workload |
 | `workload` | The name of the failing Deployment or Job. Pod names start with this name. |
 | `alert` | The alert that the scenario is designed to trigger |
+| `alert_labels` | The labels that name the object of the alert when it is not a pod, as the alert rule sets them, such as `{job_name: invoice-export}`. `{}` for an alert about a pod of the workload. The evaluation passes them to the investigation. |
 | `root_cause_category` | The root cause category the agent should report |
 | `acceptable_categories` | Every category that a correct report may name, including `root_cause_category`. A second category is listed where the evidence supports two readings, such as a Service selector that is both a broken dependency for its clients and a wrong value. |
-| `key_facts` | Text that the probable root cause of a correct report contains, matched without regard to case, such as the name of the missing variable or of the object at fault. Each key fact appears in `manifest.yaml`, so the evidence tools can find it. |
+| `key_facts` | Text that the probable root cause and the summary of a correct report contain, matched without regard to case, such as the name of the missing variable or of the object at fault. Each key fact appears in `manifest.yaml`, so the evidence tools can find it. |
 | `related_alerts` | Other alerts that the scenario triggers and that share the root cause |
 
 The root cause categories are defined in [categories.yaml](categories.yaml). The category `unknown` is for results where the evidence does not identify a root cause, so it is never acceptable.
@@ -64,4 +65,12 @@ With `LLM_PROVIDER=fake`, the command needs no model, and `--verbose` logs the e
 
 ## Add a scenario
 
-Create a folder with the three files above, using a Deployment or a Job in the `demo` namespace with the label `app.kubernetes.io/name` set to its name, and add a row to the tables in this file and in the README. `make test` checks that every folder has the three files, that `expected.yaml` names a known alert and acceptable categories, that every key fact appears in the manifest, that the README states the expected result, that the manifest deploys the workload into the `demo` namespace, and that every container runs without root and sets resource requests and a memory limit.
+Create a folder with the three files above, using a Deployment or a Job in the `demo` namespace with the label `app.kubernetes.io/name` set to its name, and add a row to the tables in this file and in the README. `make test` checks that every folder has the three files, that `expected.yaml` names a known alert and acceptable categories, that `alert_labels` names an object of the manifest, that every key fact appears in the manifest, that the README states the expected result, that the manifest deploys the workload into the `demo` namespace, and that every container runs without root and sets resource requests and a memory limit.
+
+Then check that the evaluation can run the scenario in a namespace of its own, which needs the kind cluster:
+
+```sh
+make eval ARGS="--model fake --scenario YOUR_SCENARIO"
+```
+
+[docs/evaluation.md](../docs/evaluation.md#add-a-scenario) lists what the evaluation needs from a scenario.

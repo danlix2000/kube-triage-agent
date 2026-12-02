@@ -208,6 +208,8 @@ class ReportMetadata(BaseModel):
     """How the report was produced."""
 
     generated_by: Literal["llm", "fallback"]
+    # Why the model did not write the report, set only for a fallback report.
+    fallback_reason: str | None = None
     llm: str
     prompt_version: str
     iterations: int = 0

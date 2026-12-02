@@ -35,6 +35,10 @@ crash.log
 .env.*
 !.env.example
 
+# Results and token prices of kube-triage eval
+eval-results/
+eval-prices.yaml
+
 # Local assistant instructions
 CLAUDE.md
 .claude/

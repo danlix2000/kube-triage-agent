@@ -349,6 +349,7 @@ class TriageAgent:
         errors = [DEFAULT_REDACTOR.redact(error) for error in errors]
         metadata = ReportMetadata(
             generated_by=generated_by,
+            fallback_reason=failure if generated_by == "fallback" else None,
             llm=self.llm.description,
             prompt_version=PROMPT_VERSION,
             iterations=state.get("iterations", 0),
