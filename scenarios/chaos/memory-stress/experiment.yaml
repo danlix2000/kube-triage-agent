@@ -1,0 +1,22 @@
+# Runs one memStress worker inside the backend container for 10 minutes. The worker grows
+# to 64MiB over 2 minutes, but it runs in the memory cgroup of the container, so the
+# 32Mi memory limit of the backend stops it first and the kernel kills the container. The
+# selectors name no namespace, so Chaos Mesh selects only pods in the namespace of the
+# experiment.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: memory-stress
+  namespace: chaos-demo
+spec:
+  mode: all
+  selector:
+    labelSelectors:
+      app.kubernetes.io/name: backend
+  containerNames: ["backend"]
+  stressors:
+    memory:
+      workers: 1
+      size: 64MiB
+      time: 2m
+  duration: 10m

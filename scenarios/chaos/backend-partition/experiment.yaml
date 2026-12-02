@@ -1,0 +1,20 @@
+# Drops every packet from the frontend to the backend for 10 minutes. The selectors name
+# no namespace, so Chaos Mesh selects only pods in the namespace of the experiment.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: backend-partition
+  namespace: chaos-demo
+spec:
+  action: partition
+  mode: all
+  selector:
+    labelSelectors:
+      app.kubernetes.io/name: frontend
+  direction: to
+  target:
+    mode: all
+    selector:
+      labelSelectors:
+        app.kubernetes.io/name: backend
+  duration: 10m

@@ -447,3 +447,23 @@ def test_eval_models_name_provider_and_model(monkeypatch: pytest.MonkeyPatch) ->
     assert [f"{llm.provider.value}:{llm.model_name}" for _, llm in configured] == [
         "ollama:qwen3:4b-instruct"
     ]
+
+
+def test_eval_reports_a_chaos_scenario_without_chaos_mesh(eval_cluster: dict[str, Any]) -> None:
+    eval_cluster["cluster"] = FakeCluster(fail="check")
+    args = ["eval", "--scenarios-dir", SCENARIOS_DIR, "--scenario", "backend-partition"]
+
+    result = CliRunner().invoke(app, [*args, "--output", "out"])
+
+    assert result.exit_code == 1
+    assert (
+        "backend-partition: applies NetworkChaos backend-partition to the healthy demo app, "
+        "then waits until a running pod of frontend is not ready and has a warning event."
+    ) in result.output
+    assert "Chaos scenarios need Chaos Mesh, which make chaos-install installs." in result.output
+    assert eval_cluster["cluster"].calls == [
+        ("prepare", "eval-backend-partition"),
+        ("apply", "eval-backend-partition"),
+        ("check", "eval-backend-partition"),
+        ("teardown", "eval-backend-partition"),
+    ]

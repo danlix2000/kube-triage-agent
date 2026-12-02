@@ -21,7 +21,7 @@ make hooks
 | --- | --- |
 | `make format` | Format the code and apply safe lint fixes with ruff |
 | `make lint` | Run the ruff linter, the ruff format check, and mypy in strict mode |
-| `make test` | Run the test suite with pytest. Unit tests never call a real model, cluster, or external endpoint. |
+| `make test` | Run the test suite with pytest. Unit tests never call a real model, cluster, or external endpoint. On Linux, the test process is limited to 2 GiB of address space, so a test that allocates without bound fails with `MemoryError` instead of exhausting the memory of the machine. |
 | `make coverage` | Run the test suite with a coverage report, and fail below 90 percent coverage |
 | `make check-style` | Check text files for forbidden dashes and semicolons |
 | `make chart-check` | Lint the Helm chart and validate its rendered manifests with kubeconform |
@@ -39,7 +39,7 @@ Every action is pinned to a full commit SHA, and every job requests only the per
 
 ## Evaluation
 
-`make eval` measures how well a model diagnoses the scenarios on the kind cluster. It is not part of the checks, because it needs a cluster and, for a real model, a model endpoint. [evaluation.md](evaluation.md) describes how to run it and how to read the results.
+`make eval` measures how well a model diagnoses the scenarios on the kind cluster. It is not part of the checks, because it needs a cluster and, for a real model, a model endpoint. The chaos scenarios also need Chaos Mesh, which `make chaos-install` installs and `make chaos-uninstall` removes. [evaluation.md](evaluation.md) describes how to run it and how to read the results.
 
 ## Cutting a release
 

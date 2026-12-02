@@ -7,7 +7,7 @@ creates and labels as its own.
 
 import json
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from kubernetes import config
@@ -39,8 +39,20 @@ class ScenarioCluster(Protocol):
         evaluation did not create it.
         """
 
-    def apply(self, namespace: str, manifest: str) -> None:
-        """Create the namespace with the label of the evaluation and apply the manifest."""
+    def apply(
+        self, namespace: str, manifest: str, *, annotations: Mapping[str, str] | None = None
+    ) -> None:
+        """Create the namespace with the label of the evaluation and apply the manifest.
+
+        The namespace also gets the given annotations, such as the one that allows Chaos
+        Mesh to inject faults into its pods.
+        """
+
+    def check(self, namespace: str, manifest: str) -> None:
+        """Ask the API server whether it accepts the manifest, without changing anything."""
+
+    def remove(self, namespace: str, manifest: str) -> None:
+        """Delete the objects of the manifest and wait until they and their dependents are gone."""
 
     def teardown(self, namespace: str) -> None:
         """Delete the namespace, if the evaluation created it, and wait until it is gone."""
@@ -118,14 +130,42 @@ class Kubectl:
             )
         self.teardown(namespace)
 
-    def apply(self, namespace: str, manifest: str) -> None:
-        namespace_object = {
-            "apiVersion": "v1",
-            "kind": "Namespace",
-            "metadata": {"name": namespace, "labels": {MANAGED_BY_LABEL: MANAGED_BY_VALUE}},
+    def apply(
+        self, namespace: str, manifest: str, *, annotations: Mapping[str, str] | None = None
+    ) -> None:
+        metadata: dict[str, Any] = {
+            "name": namespace,
+            "labels": {MANAGED_BY_LABEL: MANAGED_BY_VALUE},
         }
+        if annotations:
+            metadata["annotations"] = dict(annotations)
+        namespace_object = {"apiVersion": "v1", "kind": "Namespace", "metadata": metadata}
         self._run(["apply", "--filename=-"], stdin=json.dumps(namespace_object))
         self._run(["apply", f"--namespace={namespace}", "--filename=-"], stdin=manifest)
+
+    def check(self, namespace: str, manifest: str) -> None:
+        self._run(
+            ["apply", f"--namespace={namespace}", "--dry-run=server", "--filename=-"],
+            stdin=manifest,
+        )
+
+    def remove(self, namespace: str, manifest: str) -> None:
+        # Foreground deletion waits for the objects that an experiment created, such as the
+        # Schedule and the PodChaos objects of a Workflow, while Chaos Mesh removes the
+        # faults that they injected.
+        self._run(
+            [
+                "delete",
+                f"--namespace={namespace}",
+                "--filename=-",
+                "--ignore-not-found",
+                "--cascade=foreground",
+                "--wait=true",
+                f"--timeout={DELETE_TIMEOUT_SECONDS}s",
+            ],
+            stdin=manifest,
+            timeout=DELETE_TIMEOUT_SECONDS + COMMAND_TIMEOUT_SECONDS,
+        )
 
     def teardown(self, namespace: str) -> None:
         # The label selector makes sure that only a namespace of the evaluation is deleted.

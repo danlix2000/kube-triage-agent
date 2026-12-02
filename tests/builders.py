@@ -1,6 +1,8 @@
 """Builders for Kubernetes objects, mocked API clients, alerts, and reports used in tests."""
 
+import dataclasses
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -670,31 +672,71 @@ def eval_scenario(
     )
 
 
+def chaos_eval_scenario(name: str = "container-kill") -> Scenario:
+    """A chaos scenario whose PodChaos kills the payments-api container of its demo app."""
+    experiment = {
+        "apiVersion": "chaos-mesh.org/v1alpha1",
+        "kind": "PodChaos",
+        "metadata": {"name": "kill-payments-api", "namespace": "demo"},
+        "spec": {"action": "container-kill", "containerNames": ["payments-api"]},
+    }
+    return dataclasses.replace(eval_scenario(name), experiment=(experiment,))
+
+
+def available_deployment(name: str = "payments-api", available: int = 1) -> k8s.V1Deployment:
+    """A Deployment of one replica whose current generation has the given available replicas."""
+    item = deployment(name)
+    assert item.metadata is not None
+    assert item.status is not None
+    item.metadata.generation = 2
+    item.status.observed_generation = 2
+    item.status.available_replicas = available
+    return item
+
+
 class FakeCluster:
     """A ScenarioCluster that records its calls instead of running kubectl.
 
-    fail names the step that raises: prepare raises NamespaceInUseError, and apply and
-    teardown raise ClusterError.
+    fail names the step that raises: prepare raises NamespaceInUseError, and apply, check,
+    remove, and teardown raise ClusterError. fail_apply_after lets that many apply calls
+    succeed before apply raises.
     """
 
-    def __init__(self, fail: str | None = None) -> None:
+    def __init__(self, fail: str | None = None, *, fail_apply_after: int = 0) -> None:
         self.fail = fail
+        self.fail_apply_after = fail_apply_after
         self.calls: list[tuple[str, str]] = []
         self.manifests: list[str] = []
+        self.annotations: list[dict[str, str]] = []
 
     def _step(self, step: str, namespace: str) -> None:
         self.calls.append((step, namespace))
         if self.fail == "prepare" and step == "prepare":
             raise NamespaceInUseError(f"The namespace {namespace} exists.")
+        if step == "apply" and self.fail == "apply":
+            applied = sum(call[0] == "apply" for call in self.calls)
+            if applied > self.fail_apply_after:
+                raise ClusterError("kubectl apply failed")
+            return
         if self.fail == step:
             raise ClusterError(f"kubectl {step} failed")
 
     def prepare(self, namespace: str) -> None:
         self._step("prepare", namespace)
 
-    def apply(self, namespace: str, manifest: str) -> None:
+    def apply(
+        self, namespace: str, manifest: str, *, annotations: Mapping[str, str] | None = None
+    ) -> None:
         self.manifests.append(manifest)
+        self.annotations.append(dict(annotations or {}))
         self._step("apply", namespace)
+
+    def check(self, namespace: str, manifest: str) -> None:
+        self._step("check", namespace)
+
+    def remove(self, namespace: str, manifest: str) -> None:
+        self.manifests.append(manifest)
+        self._step("remove", namespace)
 
     def teardown(self, namespace: str) -> None:
         self._step("teardown", namespace)

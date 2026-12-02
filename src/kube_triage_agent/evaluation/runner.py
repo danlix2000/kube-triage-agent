@@ -10,7 +10,11 @@ from kube_triage_agent.agent import TriageReport, manual_alert
 from kube_triage_agent.evaluation.cluster import ClusterError, ScenarioCluster
 from kube_triage_agent.evaluation.prices import Prices
 from kube_triage_agent.evaluation.records import RunRecord
-from kube_triage_agent.evaluation.scenarios import Scenario, render_manifest
+from kube_triage_agent.evaluation.scenarios import (
+    Scenario,
+    render_experiment,
+    render_manifest,
+)
 from kube_triage_agent.evaluation.scoring import score_report
 from kube_triage_agent.evaluation.waiting import (
     DEFAULT_WAIT_TIMEOUT_SECONDS,
@@ -18,6 +22,7 @@ from kube_triage_agent.evaluation.waiting import (
     WaitTimeoutError,
     failure_signal,
     wait_for_failure,
+    wait_until_healthy,
 )
 from kube_triage_agent.k8s import K8sClients
 
@@ -44,8 +49,18 @@ class EvaluationResult:
 
 
 @dataclass
+class _Progress:
+    """What the evaluation has created for one scenario, so that it can remove it again."""
+
+    experiment_applied: bool = False
+
+
+@dataclass
 class Evaluator:
     """Applies each scenario, waits for its failure, investigates it, and deletes it.
+
+    A chaos scenario deploys its demo app, waits until the app is healthy, and then
+    applies its experiment. The experiment is removed before the namespace is deleted.
 
     Every model investigates the same running scenario, all runs of one model after
     another, so that a local model is loaded only once per scenario. The namespace of the
@@ -84,8 +99,9 @@ class Evaluator:
             # Nothing was created, so there is nothing to delete.
             self._fail_all(scenario, models, runs, str(error), result)
             return
+        progress = _Progress()
         try:
-            started = self._start(scenario)
+            started = self._start(scenario, progress)
             if isinstance(started, str):
                 self._fail_all(scenario, models, runs, started, result)
                 return
@@ -93,14 +109,17 @@ class Evaluator:
                 for run in range(1, runs + 1):
                     self._record(self._investigate(scenario, started, model, run), result)
         finally:
-            self._teardown(scenario, result)
+            self._teardown(scenario, progress, result)
 
-    def _start(self, scenario: Scenario) -> AlertTarget | str:
+    def _start(self, scenario: Scenario, progress: _Progress) -> AlertTarget | str:
         """Apply the scenario and wait for its failure. Return its target, or the error."""
         namespace = scenario.namespace
         try:
-            self.log(f"{scenario.name}: applying the scenario in the namespace {namespace}.")
-            self.cluster.apply(namespace, render_manifest(scenario, namespace))
+            if scenario.chaos:
+                self._start_experiment(scenario, progress)
+            else:
+                self.log(f"{scenario.name}: applying the scenario in the namespace {namespace}.")
+                self.cluster.apply(namespace, render_manifest(scenario, namespace))
             self.log(
                 f"{scenario.name}: waiting up to {self.wait_timeout:g} seconds until "
                 f"{failure_signal(scenario)}."
@@ -117,8 +136,45 @@ class Evaluator:
         self.log(f"{scenario.name}: the failure is visible. Investigating {target.describe()}.")
         return target
 
-    def _teardown(self, scenario: Scenario, result: EvaluationResult) -> None:
+    def _start_experiment(self, scenario: Scenario, progress: _Progress) -> None:
+        """Deploy the demo app, wait until it is healthy, and apply the experiment."""
         namespace = scenario.namespace
+        annotations = scenario.namespace_annotations
+        experiment = render_experiment(scenario, namespace)
+        self.log(f"{scenario.name}: deploying the demo app in the namespace {namespace}.")
+        self.cluster.apply(namespace, render_manifest(scenario, namespace), annotations=annotations)
+        try:
+            self.cluster.check(namespace, experiment)
+        except ClusterError as error:
+            raise ClusterError(
+                "The cluster does not accept the experiment. Chaos scenarios need Chaos "
+                f"Mesh, which make chaos-install installs. {error}"
+            ) from error
+        self.log(
+            f"{scenario.name}: waiting up to {self.wait_timeout:g} seconds until the demo app "
+            "is healthy."
+        )
+        wait_until_healthy(
+            self.clients,
+            scenario,
+            timeout=self.wait_timeout,
+            clock=self.clock,
+            sleep=self.sleep,
+        )
+        self.log(f"{scenario.name}: applying the experiment {scenario.describe_experiment()}.")
+        progress.experiment_applied = True
+        self.cluster.apply(namespace, experiment, annotations=annotations)
+
+    def _teardown(self, scenario: Scenario, progress: _Progress, result: EvaluationResult) -> None:
+        namespace = scenario.namespace
+        if progress.experiment_applied:
+            self.log(f"{scenario.name}: removing the experiment.")
+            try:
+                self.cluster.remove(namespace, render_experiment(scenario, namespace))
+            except ClusterError as error:
+                message = f"The experiment in the namespace {namespace} was not removed: {error}"
+                result.cleanup_failures.append(message)
+                self.log(f"{scenario.name}: {message}")
         self.log(f"{scenario.name}: deleting the namespace {namespace}.")
         try:
             self.cluster.teardown(namespace)

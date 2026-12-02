@@ -41,6 +41,22 @@ The change lasts until the next reboot. To keep it, add both settings to a file 
 
 Start Docker. On Linux, run `sudo systemctl start docker`. On macOS, open Docker Desktop. If Docker runs but your user cannot reach it, add the user to the `docker` group as [prerequisites.md](prerequisites.md#docker) shows, then log out and log in again.
 
+## Chaos scenarios
+
+Applies to the [chaos scenarios](evaluation.md#chaos-scenarios) of `make eval`, which need Chaos Mesh in the kind cluster.
+
+### A chaos scenario reports that the cluster does not accept the experiment
+
+The runs of the scenario end with `The cluster does not accept the experiment. Chaos scenarios need Chaos Mesh, which make chaos-install installs.` and a kubectl error such as `no matches for kind "NetworkChaos"`. Chaos Mesh is not installed, or its controller is not running. Run `make chaos-install`, check that the pods in the `chaos-mesh` namespace are `Running`, and run the evaluation again.
+
+### make chaos-install refuses a protected namespace
+
+`make chaos-install` stops when `kube-system`, `monitoring`, `kube-triage`, or `chaos-mesh` has the annotation `chaos-mesh.org/inject=enabled`, because Chaos Mesh could then inject faults into its pods. Remove the annotation with the command that the message prints, such as `kubectl --context kind-kube-triage annotate namespace monitoring chaos-mesh.org/inject-`, and run `make chaos-install` again.
+
+### memory-stress times out without OOMKilled
+
+The evaluation waits until the backend container ends with `OOMKilled`. With cgroup v1, the kernel can kill the memory worker of the experiment alone, and the container keeps running. Check the version with `docker info --format '{{.CgroupVersion}}'`, and run the scenario on a machine that shows `2`.
+
 ## Ollama
 
 Applies to Path A, and to Path D with an Ollama endpoint. Paths B and C use Bedrock.

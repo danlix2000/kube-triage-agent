@@ -1,0 +1,24 @@
+# Chaos Mesh for the chaos scenarios of kube-triage eval on the kind cluster.
+# make chaos-install installs it with these values, as docs/evaluation.md describes.
+
+# The nodes of kind run containerd, not Docker.
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+
+controllerManager:
+  # Chaos Mesh injects faults only into pods of namespaces with the annotation
+  # chaos-mesh.org/inject=enabled. The demo app of the chaos scenarios and the namespaces
+  # of kube-triage eval carry it. make chaos-install refuses to install while kube-system,
+  # monitoring, kube-triage, or chaos-mesh carries it.
+  enableFilterNamespace: true
+  # One replica is enough for a local cluster and saves memory.
+  replicaCount: 1
+
+# The scenarios use the custom resources only, so the dashboard, the DNS server for
+# DNSChaos, and the profiling endpoints stay off.
+dashboard:
+  create: false
+dnsServer:
+  create: false
+enableProfiling: false

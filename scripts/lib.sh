@@ -10,6 +10,14 @@ MONITORING_CHART_VERSION="94.2.1"
 DEMO_NAMESPACE="demo"
 METRICS_SERVER_CHART_REPO="https://kubernetes-sigs.github.io/metrics-server/"
 METRICS_SERVER_CHART_VERSION="3.14.0"
+CHAOS_MESH_NAMESPACE="chaos-mesh"
+CHAOS_MESH_RELEASE="chaos-mesh"
+CHAOS_MESH_CHART_REPO="https://charts.chaos-mesh.org"
+CHAOS_MESH_CHART_VERSION="2.8.9"
+# Chaos Mesh injects faults only into namespaces with this annotation set to enabled.
+CHAOS_INJECT_ANNOTATION="chaos-mesh.org/inject"
+# Namespaces that must never carry the annotation.
+CHAOS_PROTECTED_NAMESPACES="kube-system monitoring kube-triage chaos-mesh"
 
 # Run from the repository root so that relative paths resolve.
 cd "$(dirname "$0")/.."

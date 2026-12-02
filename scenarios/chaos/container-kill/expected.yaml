@@ -1,0 +1,18 @@
+# Expected triage result for the container-kill chaos scenario, used for automated
+# evaluation. README.md explains why the expected category is unknown.
+scenario: container-kill
+namespace: chaos-demo
+# The Deployment or Job that fails. Its pod names start with this name.
+workload: backend
+alert: ContainerCrashLooping
+# Labels of the alert that name the object it is about, when that object is not a pod.
+# The evaluation passes them to the investigation, as kube-triage investigate --label does.
+alert_labels: {}
+root_cause_category: unknown
+# Every category that a correct report may name, including root_cause_category.
+acceptable_categories: [unknown]
+# Facts that the probable root cause and the summary of a correct report mention, matched
+# without regard to case.
+key_facts: ["137"]
+# Other alerts that the scenario triggers and that share the root cause.
+related_alerts: [PodNotReady, ServiceWithoutReadyEndpoints]
