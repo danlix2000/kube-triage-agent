@@ -266,7 +266,7 @@ The CI workflow [E2E](../.github/workflows/e2e.yml) runs `make eval` with the `f
 
 ## Results
 
-The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`.
+The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
 
 ### Methodology
 
@@ -278,6 +278,7 @@ The results below come from two evaluations of all 14 scenarios, one with a smal
 | Runs in total | 14 | 42 |
 | Hardware | A CPU-only laptop with 8 cores and no GPU | Hosted by Amazon Bedrock |
 | Prompt version | `v2` | `v2` |
+| Results | [ollama-qwen3-4b-instruct](evaluation/results/v0.2.0/ollama-qwen3-4b-instruct/) | [bedrock-claude-haiku-4-5](evaluation/results/v0.2.0/bedrock-claude-haiku-4-5/) |
 
 - **Scenarios.** Both evaluations ran every scenario: the 11 scenarios in `scenarios/` and the 3 chaos scenarios.
 - **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilization in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
