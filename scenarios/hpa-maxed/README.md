@@ -8,7 +8,7 @@ Each `search-indexer` pod uses all the CPU that its limit of 20m allows, which i
 
 ## Why
 
-The maximum of 2 replicas is too low for the load at the target utilization of 50 percent.
+The maximum of 2 replicas is too low for the load at the target utilisation of 50 percent.
 
 ## Fix
 

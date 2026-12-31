@@ -1,4 +1,4 @@
-# Path D: install into an existing cluster
+# Path D: existing Kubernetes cluster
 
 This guide installs the agent with its Helm chart into a Kubernetes cluster that already runs Prometheus, kube-state-metrics, and Alertmanager, such as a cluster with the kube-prometheus-stack. The chart can also create the triage alert rules and the Alertmanager route, so that real failures in the cluster are investigated automatically.
 
@@ -6,14 +6,14 @@ Values that you must replace are written in capitals, such as `YOUR_CLUSTER_NAME
 
 ## What you get
 
-- The agent in the `kube-triage` namespace, with a read-only service account that can never read Secrets or change resources. [deployment.md](deployment.md#rbac) lists every resource that it reads.
-- Optionally, a PrometheusRule with the ten triage alert rules, labeled `triage: enabled`, for containers, volume claims, Jobs, autoscalers, Services, and nodes, with durations suited to production: for example, a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
+- The agent in the `kube-triage` namespace, with a read-only service account that cannot read Secrets or change resources. It reads the other listed resources in every namespace, so [security.md](security.md#recommended-settings-for-a-shared-cluster) recommends settings for a cluster that several teams share. [deployment.md](deployment.md#rbac) lists every resource that it reads.
+- Optionally, a PrometheusRule with the ten triage alert rules, labelled `triage: enabled`, for containers, volume claims, Jobs, autoscalers, Services, and nodes, with durations suited to production: for example, a crash loop must last 5 minutes, an image pull failure 10 minutes, and a pod that is not ready 15 minutes before its alert fires.
 - Optionally, an AlertmanagerConfig that routes the triage alerts to the agent.
 - Investigations of the standard alerts of the kube-prometheus-stack, such as `KubePodCrashLooping`, `KubePodNotReady`, and `KubeContainerWaiting` for pods, `KubeJobFailed` for Jobs, `KubeHpaMaxedOut` for autoscalers, `KubePersistentVolumeFillingUp` for volume claims, and `KubeNodeNotReady` for nodes, if you route them to the agent. Any other alert with a `namespace` and a `pod` label gets a generic investigation of the pod and its workload. [architecture.md](architecture.md#gather_evidence) lists the evidence for each alert.
 - Reports in the log of the agent and, when you [enable it](#slack), in Slack.
 - A model of your choice: Claude on Amazon Bedrock through EKS Pod Identity, the Anthropic API, or an Ollama endpoint that you already run.
 
-**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-d-your-choice-of-model-in-an-existing-cluster) for the model, [notifications.md](notifications.md#path-d-the-agent-in-an-existing-cluster) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, [deployment.md](deployment.md#path-d-an-existing-cluster) for the Helm chart and the webhook token, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-d-your-choice-of-model-in-an-existing-cluster) for the model, [notifications.md](notifications.md#path-d-the-agent-in-an-existing-cluster) for Slack, [configuration.md](configuration.md#path-d) for the settings, [deployment.md](deployment.md#path-d-an-existing-cluster) for the Helm chart and the webhook token, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
 
 ## Prerequisites
 
@@ -139,7 +139,7 @@ Each release publishes the image to `ghcr.io/danlix2000/kube-triage-agent` and t
 helm show chart oci://ghcr.io/danlix2000/charts/kube-triage-agent
 ```
 
-It prints the chart with its `version` and `appVersion`. If it fails with `not found` or `unauthorized`, no release is published, so build the image yourself.
+It prints the chart with its `version` and `appVersion`. If the command fails, your machine cannot reach the registry. If your cluster cannot reach it either, build the image yourself.
 
 ### Your own registry
 
@@ -308,7 +308,7 @@ llm:
   baseUrl: YOUR_OLLAMA_URL
 ```
 
-With Ollama, the agent allows 900 seconds for each request and for the investigation by default, which is enough for a CPU without a GPU. On a machine with a GPU, `qwen3:8b` writes better reports.
+With Ollama, the agent allows 900 seconds for each request and for the investigation loop by default. In the [recorded evaluation](evaluation.md#results), no run of `qwen3:4b-instruct` on a CPU-only laptop with 8 cores reached this limit. On a machine with a GPU, you can use the larger default model `qwen3:8b`.
 
 ## Slack
 
@@ -410,7 +410,7 @@ aws iam delete-policy --policy-arn "arn:aws:iam::${ACCOUNT_ID}:policy/kube-triag
 
 ### Through Alertmanager
 
-This test posts an alert straight to Alertmanager, which routes it to the agent like any other alert. It checks the route, the agent, the model, and the notifiers within a minute, without waiting for a rule.
+This test posts an alert straight to Alertmanager, which routes it to the agent like any other alert. It checks the route, the agent, the model, and the notifiers without waiting for a rule.
 
 Create a small test pod for the alert to name. It runs as a non-root user with a read-only root filesystem, so it also starts in namespaces that enforce the restricted Pod Security level, and it writes a single log line, so the investigation stays short:
 
@@ -497,11 +497,11 @@ kubectl delete namespace kube-triage-test
 
 **Repeats and cooldown.** `alertmanagerConfig.repeatInterval` sets how often Alertmanager sends an alert that keeps firing again, and `config.dedupCooldownMinutes` how long the agent ignores an alert that it has already queued. A persistent incident produces one report when it starts and one more per repeat interval, as long as the repeat interval is longer than the cooldown. The example values send a report at most every 4 hours. [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) shows every case.
 
-**Concurrency.** `config.maxConcurrentInvestigations` sets how many investigations run at the same time, 2 by default, and 100 more alerts can wait in the queue. A hosted model handles 4 to 8 in parallel within the default quotas of most accounts. A local model on a CPU serves one request at a time, so keep the default.
+**Concurrency.** `config.maxConcurrentInvestigations` sets how many investigations run at the same time, 2 by default, and 100 more alerts can wait in the queue. With a hosted model, raise it as far as the request and token quotas of your account allow. A local model on a CPU serves one request at a time, so keep the default.
 
-**Resources.** The agent requests 100m CPU and 256 MiB of memory, with limits of 1 CPU and 512 MiB, which is enough for 2 investigations at a time. Raise the memory limit by about 128 MiB for every additional concurrent investigation, and watch `container_memory_working_set_bytes` of the pod.
+**Resources.** The agent requests 100m CPU and 256 MiB of memory, with limits of 1 CPU and 512 MiB, sized for 2 investigations at a time. As a starting point, raise the memory limit by about 128 MiB for every additional concurrent investigation, and watch `container_memory_working_set_bytes` of the pod.
 
-**Namespaces.** `prometheusRule.namespaceMatcher` limits the triage rules with a PromQL label matcher. The default `namespace!~"kube-system"` watches every namespace except `kube-system`, and `namespace=~"payments|orders"` watches only those two. To limit the route as well, which also covers alerts from other rules, add a matcher to `alertmanagerConfig.matchers`, which must all match:
+**Namespaces.** `prometheusRule.namespaceMatcher` limits the triage rules with a PromQL label matcher. The default `namespace!~"kube-system"` watches every namespace except `kube-system`, and `namespace=~"payments|orders"` watches only those two. This setting decides which alerts start an investigation. It does not limit what the service account of the agent can read. To limit the route as well, which also covers alerts from other rules, add a matcher to `alertmanagerConfig.matchers`, which must all match:
 
 ```yaml
 alertmanagerConfig:
@@ -530,7 +530,7 @@ The standard alerts about Jobs, autoscalers, and nodes carry the pod label of ku
 
 **Webhook token.** To accept alerts only from Alertmanager, store a token for the agent and for the AlertmanagerConfig and set `alertmanagerConfig.bearerTokenSecret.name`, as [Path D in deployment.md](deployment.md#path-d-an-existing-cluster) shows.
 
-**Network access.** `networkPolicy.enabled: true` admits traffic to the agent only from the `monitoring` namespace. With `networkPolicy.egress.enabled: true`, also allow the Kubernetes API, Prometheus, the model endpoint, and Slack in `networkPolicy.egress.rules`, as [NetworkPolicy](deployment.md#networkpolicy) describes.
+**Network access.** `networkPolicy.enabled: true` admits traffic to the agent only from the `monitoring` namespace, when the network plugin of the cluster enforces NetworkPolicies. With `networkPolicy.egress.enabled: true`, also allow the Kubernetes API, Prometheus, the model endpoint, and Slack in `networkPolicy.egress.rules`, as [NetworkPolicy](deployment.md#networkpolicy) describes.
 
 ## Common errors
 

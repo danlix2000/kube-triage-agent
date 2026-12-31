@@ -130,7 +130,9 @@ In Paths A, C, and D, Alertmanager sends the alerts to the agent. Work through t
 - **No alert arrives.** Check that the alert fires in Alertmanager, as the table below shows. Only alerts with the label `triage: enabled` reach the agent. The demo rules of Paths A and C fire after one minute, so the first alert arrives about two minutes after a scenario starts. The rules of the chart in Path D wait 2 to 15 minutes, as [Production tuning](existing-cluster.md#production-tuning) lists.
 - **The alert arrives as a duplicate.** The log shows `Alert skipped as a duplicate within the cooldown`. The agent investigated an alert with the same fingerprint within the last 30 minutes. Start a new incident, which creates a new pod and a new fingerprint, or lower the cooldown as [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) shows for each path.
 - **The alert was sent before the agent ran.** Alertmanager sends an alert that keeps firing again only after its repeat interval, an hour by default. When the agent was deployed or restarted after the alert fired, start a new incident.
+- **The queue is full.** The log shows `Alert dropped because the investigation queue is full`, because 100 alerts already wait. Alertmanager sends an alert that still fires again when its group changes or after its repeat interval. With a hosted model, raise `KUBE_TRIAGE_MAX_CONCURRENT_INVESTIGATIONS`, as [configuration.md](configuration.md#webhook-server) describes.
 - **The investigation started but has not finished.** A local model on a CPU can take ten minutes or more. The report appears without further action.
+- **The agent restarted during the investigation.** Running investigations and queued alerts are lost with the pod, as [architecture.md](architecture.md#failure-handling) describes. Start a new incident, or wait until Alertmanager sends the alert again.
 
 | Path | Check the alert in Alertmanager | Start a new incident |
 | --- | --- | --- |
@@ -216,7 +218,7 @@ The log shows `Notification failed` with `Slack answered with status <code>: <re
 | `no_service` (404) | The webhook was removed, or the URL is incomplete. Create a new webhook. |
 | `channel_not_found` (404) or `channel_is_archived` (410) | The channel was deleted or archived. Create a new webhook for another channel. |
 
-After creating a new webhook, replace the Secret and restart the agent, as [Change or remove the webhook](notifications.md#change-or-remove-the-webhook) shows.
+After creating a new webhook, replace the Secret and restart the agent, as [Change or remove the webhook](notifications.md#change-or-remove-the-webhook) shows. The agent does not send the failed report again. It remains in the log when the console notifier is enabled, as [Delivery failures](notifications.md#delivery-failures) describes.
 
 ### The agent cannot reach Slack
 

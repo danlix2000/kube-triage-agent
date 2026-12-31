@@ -28,3 +28,5 @@ kube-triage-agent is designed to be strictly read-only against Kubernetes and to
 - Any way to make the agent read Kubernetes Secrets
 - Alert content or tool output that makes the agent act outside its read-only tools
 - Exposure of credentials or tokens that the agent is configured with
+
+[docs/security.md](docs/security.md) describes the controls and their known limits, such as the read access to every namespace and the pattern-based redaction. A report about one of these limits is welcome when it shows an effect that the page does not describe.

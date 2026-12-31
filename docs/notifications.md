@@ -104,7 +104,7 @@ make scenario NAME=crashloop
 make logs
 ```
 
-About two minutes later, the agent logs `Alert queued for investigation`. When the investigation finishes, it logs `Notification sent` with `"notifier": "slack"`, and the report appears in the channel. With a local model on a CPU without a GPU, the investigation takes about 10 minutes.
+About two minutes later, the agent logs `Alert queued for investigation`. When the investigation finishes, it logs `Notification sent` with `"notifier": "slack"`, and the report appears in the channel. With a local model on a CPU without a GPU, the investigation can take more than 10 minutes.
 
 ## Path B: the server on your machine
 
@@ -242,20 +242,28 @@ Stop the server with Ctrl+C, load the new URL into the same terminal, and start 
 
 ## What the Slack message contains
 
-This is the same on every path. Each report becomes one message with a colored bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and gray for anything else, including `not provided`. The message contains:
+This is the same on every path. Each report becomes one message with a coloured bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and grey for anything else, including `not provided`. The message contains:
 
 | Part | Content |
 | --- | --- |
-| Header | `Triage: <alert name> on <namespace>/<pod>` |
+| Header | `Triage: <alert name> on <namespace>/<pod>`, or another object, such as `Job demo/invoice-export` |
 | Fields | Severity, root cause category, confidence, and the container when the alert is about a pod and names one |
 | Summary | What is failing and why, in one or two sentences |
 | Probable root cause | The most probable root cause |
 | Key evidence | Each fact with the evidence section it came from, such as `pod_logs` |
 | Remediation steps | Numbered steps that fix the root cause |
-| Suggested commands | kubectl commands in a code block, marked as not executed by the agent |
+| Suggested commands | The commands in a code block, without their descriptions, marked as not executed by the agent |
 | Footer | Whether the model or the evidence fallback wrote the report, the model, the prompt version, the duration, the fingerprint of the alert, and the investigation ID |
 
-Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-limits) describes.
+Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-limits) describes. Redaction recognises known secret formats only, so limit who can read the channel.
+
+## Delivery failures
+
+The `slack` notifier sends each report once, with a timeout of 10 seconds. Only the HTTP status `200` counts as delivered. When the delivery fails, the agent logs `Notification failed` with the reason and continues:
+
+- **No second attempt.** The agent does not send the report again. The alert still counts as investigated, so it is skipped as a duplicate until the cooldown ends.
+- **Keep the console notifier.** With `console,slack`, the report remains in the log of the agent. With `slack` alone, a report whose delivery fails is lost.
+- **Watch the log.** No metric counts failed deliveries, so search the log for `Notification failed`.
 
 ## Repeated alerts: deduplication and cooldown
 
@@ -271,7 +279,7 @@ Together, an incident that keeps firing produces one Slack message when it start
 | --- | --- |
 | The same alert arrives again within the cooldown | Skipped, no message |
 | The same alert arrives after the cooldown | Investigated again, a new message |
-| A crash loop replaces the pod, so the `pod` label changes | A new fingerprint, so a new investigation and a new message |
+| A new pod replaces the failing one, for example after a rollout, so the `pod` label changes | A new fingerprint, so a new investigation and a new message |
 | The agent restarts | The fingerprints are forgotten, because they live in memory. The next alert is investigated. |
 | An alert resolves | Logged and skipped, no message |
 

@@ -1,6 +1,6 @@
 # LLM providers
 
-`LLM_PROVIDER` selects the model that investigates the alerts and writes the reports. The [README](../README.md#configuration) lists every `LLM_` variable, and [architecture.md](architecture.md#the-agent) describes how the agent uses the model.
+`LLM_PROVIDER` selects the model that investigates the alerts and writes the reports. [configuration.md](configuration.md#language-model) lists every `LLM_` variable, and [architecture.md](architecture.md#the-agent) describes how the agent uses the model.
 
 | Provider | Default model | Credentials | Used by |
 | --- | --- | --- | --- |
@@ -50,12 +50,14 @@ Ollama does not apply to Path B. [Permissions to run Terraform](#permissions-to-
 
 ## Ollama
 
-Ollama runs open models on your machine for free. [Path A](path-a-kind-ollama.md) sets it up.
+Ollama runs open models on your own machine. [Path A](path-a-kind-ollama.md) sets it up.
 
 | Model | Download | Use |
 | --- | --- | --- |
-| `qwen3:8b`, the default | 5.2 GB, about 6 GB of memory | Better reports, slow on a CPU |
-| `qwen3:4b-instruct` | 2.5 GB, about 3 GB of memory | Faster. Use it on machines with 8 GB of memory or without a GPU. |
+| `qwen3:8b`, the default | 5.2 GB, about 6 GB of memory | The larger model, for machines with a GPU or Apple silicon. It is slow on a CPU. |
+| `qwen3:4b-instruct` | 2.5 GB, about 3 GB of memory | The faster model, for machines with 8 GB of memory or without a GPU |
+
+The [recorded evaluation](evaluation.md#results) covers `qwen3:4b-instruct` only, so no accuracy has been measured for `qwen3:8b`.
 
 Select the smaller model with `LLM_MODEL=qwen3:4b-instruct`. For the agent in the kind cluster, export it before `make deploy` or `make up`.
 
@@ -63,7 +65,7 @@ Select the smaller model with `LLM_MODEL=qwen3:4b-instruct`. For the agent in th
 
 `LLM_CONTEXT_WINDOW` sets the context window that Ollama allocates, 8192 tokens by default. The agent keeps the investigation small enough to fit, so a larger window uses more memory and allows longer investigations.
 
-A laptop CPU without a GPU needs several minutes for one investigation, so the agent gives Ollama 900 seconds for each request and for the investigation loop by default, against 300 seconds for hosted providers. `LLM_TIMEOUT_SECONDS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` change both limits. On such machines, `qwen3:4b-instruct` finishes well within them, while `qwen3:8b` can exceed them. A request that reaches its limit is cancelled, which also stops the generation in Ollama, and a model that is too slow for the limits produces a report from the evidence alone, as [architecture.md](architecture.md#failure-handling) describes.
+A laptop CPU without a GPU needs several minutes for one investigation, so the agent gives Ollama 900 seconds for each request and for the investigation loop by default, against 300 seconds for hosted providers. `LLM_TIMEOUT_SECONDS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` change both limits. In the recorded evaluation, `qwen3:4b-instruct` needed 757.5 seconds for an investigation at the median on a CPU-only laptop with 8 cores, and no run reached a time limit. The larger `qwen3:8b` can exceed the limits on such a machine. A request that reaches its limit is cancelled, which also stops the generation in Ollama, and a model that is too slow for the limits produces a report from the evidence alone, as [architecture.md](architecture.md#failure-handling) describes.
 
 ## Anthropic API
 
@@ -117,7 +119,7 @@ The command asks for these values:
 | Prompt | What to enter |
 | --- | --- |
 | `SSO session name` | Any name, such as `my-sso` |
-| `SSO start URL` | The AWS access portal URL of your organization, such as `https://d-1234567890.awsapps.com/start`. Find it in the IAM Identity Center console under **Settings**, **Identity source**, or in the invitation email. |
+| `SSO start URL` | The AWS access portal URL of your organisation, such as `https://d-1234567890.awsapps.com/start`. Find it in the IAM Identity Center console under **Settings**, **Identity source**, or in the invitation email. |
 | `SSO region` | The region of IAM Identity Center, shown next to the start URL in the console |
 | `SSO registration scopes` | Press Enter to accept `sso:account:access` |
 
@@ -191,7 +193,7 @@ aws iam create-policy --policy-name kube-triage-bedrock-invoke \
   --policy-document file://bedrock-invoke-policy.json
 ```
 
-The last command prints the policy with its `Arn`. Attach it to the identity that runs the agent: to an IAM role with `aws iam attach-role-policy`, or, for IAM Identity Center, to the permission set of your user as a customer managed policy with the same name. An identity with the `AdministratorAccess` policy needs no extra policy. For another model or region, replace the region, the profile, and the model ID in all three variables.
+The last command prints the policy with its `Arn`. The file `bedrock-invoke-policy.json` contains your account ID, so delete it afterwards or keep it out of your commits. Attach the policy to the identity that runs the agent: to an IAM role with `aws iam attach-role-policy`, or, for IAM Identity Center, to the permission set of your user as a customer managed policy with the same name. An identity with the `AdministratorAccess` policy needs no extra policy. For another model or region, replace the region, the profile, and the model ID in all three variables.
 
 In [Path C](path-c-eks-bedrock.md), Terraform creates the same policy for the agent from [iam.tf](../deploy/aws/terraform/iam.tf), and only the service account of the agent can use it.
 
@@ -257,18 +259,18 @@ aws bedrock list-inference-profiles --region us-east-1 \
   --query 'inferenceProfileSummaries[].inferenceProfileId' --output text
 ```
 
-### Models and cost
+### Models
 
-These Claude models support tool calling, structured output, and the Converse API on Bedrock:
+These Claude models support tool calling, structured output, and the Converse API on Bedrock. Only the default model has recorded results with this project, as [validation.md](validation.md#areas-without-validation) states:
 
 | Model | Inference profile in a US region | Use |
 | --- | --- | --- |
 | Claude Haiku 4.5, the default | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Low latency, and a tokens-per-minute quota above zero on most new accounts. Needs the use case form. |
-| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | The lower cost option, where the account has a quota for it |
+| Claude Haiku 5.5 | `us.anthropic.claude-haiku-5-5` | The newer model of the Haiku family, where the account has a quota for it |
 | Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Stronger reasoning. It always thinks before it answers, which adds output tokens. |
-| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | The highest quality, for incidents with ambiguous or conflicting evidence |
+| Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | The largest of these models, for incidents with ambiguous or conflicting evidence |
 
-Bedrock charges per input and output token, at the prices on the official [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). A measured investigation with the default model costs about USD 0.01 to 0.02. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens.
+Bedrock charges per input and output token, at the prices on the official [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). In the recorded evaluation, an investigation with the default model used 12,282 tokens at the median. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens.
 
 [design-decisions.md](design-decisions.md#claude-haiku-45-as-the-default-bedrock-model) explains why Claude Haiku 4.5 is the default. It is an older model, so check its lifecycle status on its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html) from time to time.
 
@@ -352,7 +354,7 @@ The command needs AWS CLI 2.27.42 or later. A model that the account can use ret
 | Field | Meaning | When it is not available |
 | --- | --- | --- |
 | `agreementAvailability.status` | The model access agreement of the account. `AVAILABLE` means that it exists, `PENDING` that it is still being set up, `NOT_AVAILABLE` that there is none, and `ERROR` that it could not be completed, with the reason in `errorMessage`. | Create the agreement for `NOT_AVAILABLE`, wait for `PENDING`, and read `errorMessage` for `ERROR`. |
-| `authorizationStatus` | Whether the account is authorized to use the model: `AUTHORIZED` or `NOT_AUTHORIZED`. | Submit the use case form, and check that no service control policy of your AWS Organization denies Bedrock or AWS Marketplace actions. |
+| `authorizationStatus` | Whether the account is authorised to use the model: `AUTHORIZED` or `NOT_AUTHORIZED`. | Submit the use case form, and check that no service control policy of your AWS Organization denies Bedrock or AWS Marketplace actions. |
 | `entitlementAvailability` | Whether the account holds the AWS Marketplace entitlement for the model, which the subscription creates: `AVAILABLE` or `NOT_AVAILABLE`. | Check the AWS Marketplace permissions and the account plan. |
 | `regionAvailability` | Whether Bedrock offers the model in the region: `AVAILABLE` or `NOT_AVAILABLE`. | Use a region that the model card lists, with the matching profile prefix. |
 

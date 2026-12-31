@@ -4,7 +4,7 @@
 
 The [chaos scenarios](#chaos-scenarios) break a healthy app while it runs, with [Chaos Mesh](https://chaos-mesh.org) experiments, instead of deploying it broken. They are closer to real incidents, and they need Chaos Mesh in the cluster.
 
-[Results](#results) shows the measured accuracy of a local and a hosted model on every scenario, and the weaknesses that the results reveal.
+[Results](#results) shows the measured results of a local and a hosted model on every scenario, and the weaknesses that they reveal. [validation.md](validation.md) places these results next to the other evidence, such as the tests in CI and the live setups.
 
 ## What is measured
 
@@ -57,7 +57,7 @@ The agent stays read-only during the evaluation. Only the harness changes the cl
 - **Key facts are text matches.** A report can name every key fact and still draw the wrong conclusion, and a correct report that paraphrases a fact, such as `24 MiB` for `24Mi`, fails. Read `probable_root_cause` in `runs.jsonl` before you trust a difference between models.
 - **Short facts match inside longer words.** The fact `max` also matches `maximum` and `maxed`.
 - **Few scenarios.** With 14 scenarios, one scenario changes the accuracy by about 7 percentage points. Use `--runs 3` or more, and compare models on the same scenarios.
-- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. The chaos scenarios add a second workload and alerts on both, but real incidents have more noise and more symptoms, so the accuracy here is an upper bound.
+- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. The chaos scenarios add a second workload and alerts on both, but real incidents have more noise and more symptoms. The accuracy on these scenarios does not predict the accuracy on real incidents.
 - **The scenario keeps running.** Restart counts and back-off delays grow while the models investigate, so later runs see slightly different evidence than earlier runs.
 - **Timing depends on the machine.** Durations include the time that the cluster takes to answer the tools. For Ollama, the first run of a model after another model includes the time to load it, which the 90th percentile shows.
 - **Manual alerts.** The evaluation builds each alert itself, as `kube-triage investigate` does, so the alert carries the summary of a manual investigation instead of the annotations of the alert rule, and no severity.
@@ -72,7 +72,7 @@ The evaluation needs the kind cluster from `make cluster`. It does not need the 
 make eval ARGS="--model fake --scenario crashloop --scenario job-failure"
 ```
 
-To evaluate on another test cluster, run the command itself with its context:
+To evaluate on another test cluster, run the command itself with its context. Always pass `--context`, because the command otherwise uses `KUBE_TRIAGE_KUBE_CONTEXT` or the current context of your kubeconfig, without a confirmation:
 
 ```sh
 uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
@@ -91,7 +91,7 @@ uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
 | `--prometheus-url` | `KUBE_TRIAGE_PROMETHEUS_URL` | Prometheus for the metrics evidence. Without it, the agent investigates without metrics. |
 | `--verbose`, `-v` | Off | Log the progress of the agent |
 
-The `LLM_` variables other than the provider and the model, such as `LLM_BASE_URL`, `LLM_REGION`, and `LLM_TIMEOUT_SECONDS`, apply to every model of a run. Leave `LLM_BASE_URL` empty when you compare Ollama with a hosted provider. The agent reads them from the environment and from `.env`, as [Configuration](../README.md#configuration) describes.
+The `LLM_` variables other than the provider and the model, such as `LLM_BASE_URL`, `LLM_REGION`, and `LLM_TIMEOUT_SECONDS`, apply to every model of a run. Leave `LLM_BASE_URL` empty when you compare Ollama with a hosted provider. The agent reads them from the environment and from `.env`, as [configuration.md](configuration.md) describes.
 
 ### Fake provider
 
@@ -251,7 +251,7 @@ The fields of each line in `runs.jsonl`:
 | --- | --- |
 | `started_at`, `scenario`, `namespace`, `alert`, `model`, `run` | Which run this is |
 | `status`, `error` | `scored`, or `error` with the reason |
-| `target` | The pod or the labeled object that the alert named |
+| `target` | The pod or the labelled object that the alert named |
 | `acceptable_categories`, `key_facts` | The expected result |
 | `reported_category`, `confidence` | What the report said |
 | `category_correct`, `root_cause_correct`, `missing_facts` | The score |
@@ -260,7 +260,7 @@ The fields of each line in `runs.jsonl`:
 | `iterations`, `tool_calls`, `stop_reason`, `prompt_version`, `agent_errors` | How the investigation ran |
 | `summary`, `probable_root_cause` | The text that the root cause score is based on |
 
-A `stop_reason` of `max_iterations` or `time_limit` means that the model wanted more turns or more time than the agent allows. `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` raise those limits, as [Configuration](../README.md#configuration) lists.
+A `stop_reason` of `max_iterations` or `time_limit` means that the model wanted more turns or more time than the agent allows. `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` raise those limits, as [configuration.md](configuration.md#investigation-limits) lists.
 
 The CI workflow [E2E](../.github/workflows/e2e.yml) runs `make eval` with the `fake` provider for `crashloop` and `job-failure` on a kind cluster, and adds `summary.md` to the summary of the job. It checks that the harness works end to end, not the quality of a model.
 
@@ -281,7 +281,7 @@ The results below come from two evaluations of all 14 scenarios, one with a smal
 | Results | [ollama-qwen3-4b-instruct](evaluation/results/v0.2.0/ollama-qwen3-4b-instruct/) | [bedrock-claude-haiku-4-5](evaluation/results/v0.2.0/bedrock-claude-haiku-4-5/) |
 
 - **Scenarios.** Both evaluations ran every scenario: the 11 scenarios in `scenarios/` and the 3 chaos scenarios.
-- **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilization in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
+- **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilisation in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
 - **Separate evaluations.** Each model ran in an evaluation of its own, so the two models did not investigate the same running scenarios, and details such as restart counts differ between them.
 - **One run of the local model.** With one run per scenario, the results of `qwen3:4b-instruct` say nothing about its consistency, and a single scenario changes its accuracy by about 7 percentage points.
 - **No cost.** No prices file was used, so the results show tokens but no cost.
@@ -341,7 +341,7 @@ A correct score can also hide a weak conclusion. Haiku run 1 of `no-endpoints` s
 
 The results show these systematic weaknesses of the agent with prompt version `v2` and without metrics evidence:
 
-- **A neighboring category.** A model can describe the cause correctly and still choose the category next to the right one. `qwen3:4b-instruct` chose `missing_config` instead of `invalid_config` in `bad-config`, where the value is present but invalid, and Haiku chose `missing_config` instead of `storage` in 2 of 3 runs of `pvc-pending`. The root cause was correct in all of these runs, so the category is the weaker part of these reports.
+- **A neighbouring category.** A model can describe the cause correctly and still choose the category next to the right one. `qwen3:4b-instruct` chose `missing_config` instead of `invalid_config` in `bad-config`, where the value is present but invalid, and Haiku chose `missing_config` instead of `storage` in 2 of 3 runs of `pvc-pending`. The root cause was correct in all of these runs, so the category is the weaker part of these reports.
 - **The cause instead of the failure type.** `job_failure` names a type of failure, while most other categories name a cause. Given a Job whose logs show why it failed, `qwen3:4b-instruct` chose the cause category `invalid_config`, although the Job rejected its input data, not its configuration. Haiku chose `job_failure` in all 3 runs.
 - **Blaming the probe.** A failing readiness probe is not always a probe problem. In `backend-partition`, the probe of the frontend calls a healthy backend and times out because of the network partition. Both models chose `probe_misconfiguration` there, `qwen3:4b-instruct` in its only run and Haiku in 1 of 3 runs. In these reports, the models treated the failing probe as the fault instead of asking why it fails.
 - **A specific category instead of `unknown`.** When the evidence does not show the cause, the correct category is `unknown`. In `container-kill`, Haiku reported exit code 137 correctly in every run, and still chose `oom` with high confidence every time, although the container was not OOMKilled. Confidence does not mark these mistakes: 11 of the 12 runs with a wrong category reported high confidence, as did all 44 runs with a correct category. The one low confidence was the `unknown` of `qwen3:4b-instruct` in `hpa-maxed`, where the evidence did show the cause.
