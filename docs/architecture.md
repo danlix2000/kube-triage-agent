@@ -6,7 +6,7 @@ kube-triage-agent is a single Python process. It receives alerts from Alertmanag
 
 ![System architecture: Prometheus and Alertmanager detect a failure and call the webhook of the agent, which collects evidence through the Kubernetes API with read-only tools, redacts it, works with one selected model provider, and sends a report to Slack, where an engineer reviews it and applies the fix](images/architecture.png)
 
-The green area marks the read-only investigation boundary. Everything inside it runs in the agent pod with a service account that cannot change the cluster. The model provider and Slack are outside this boundary. Evidence and reports are redacted before they cross it. [security.md](security.md) describes each boundary and the limits of its controls.
+The green area marks the read-only investigation boundary. Everything inside it runs in the agent pod with a service account that cannot change the cluster. The model provider and Slack are outside this boundary. Evidence and reports pass pattern-based redaction before they cross it, which reduces the exposure of secrets but does not rule it out. [security.md](security.md) describes each boundary and the limits of its controls.
 
 | Component | Code | Responsibility |
 | --- | --- | --- |
@@ -243,7 +243,7 @@ Every string of the report is redacted again before a notifier receives it, and 
 | Fingerprints of queued alerts | The webhook server | Memory only, forgotten after the cooldown or a restart |
 | Metrics of the agent | The webhook server | Prometheus, through the ServiceMonitor |
 
-With an Ollama endpoint on your machine and the console notifier, no evidence leaves your machine. With Bedrock and a `us.` inference profile, Amazon Bedrock processes the evidence in one of several US regions. The Slack notifier sends each report to Slack, whichever provider writes it. The agent never reads Secrets, never collects the values of environment variables, and stores nothing on disk.
+With an Ollama endpoint on your machine and the console notifier, no evidence leaves your machine. With Bedrock and a `us.` inference profile, Amazon Bedrock processes the evidence in one of several US regions. The Slack notifier sends each report to Slack, whichever provider writes it. The agent does not read Secrets through the Kubernetes API, does not collect the values of environment variables from a specification, and stores nothing on disk. Logs, events, and other evidence can still contain a secret, as [security.md](security.md#secrets) describes.
 
 ## Logging and metrics
 

@@ -88,7 +88,7 @@ Alert rules watch containers, volume claims, Jobs, autoscalers, Services, and no
 | Evidence for each object | Thirteen Kubernetes tools read pods, logs, events, workloads, rollouts, Jobs, CronJobs, autoscalers, volume claims, Services, and nodes. Two more tools read memory and restart metrics when a Prometheus URL is configured. |
 | Bounded model execution | Limits on turns, tool calls, time, and conversation size end every investigation with a recorded stop reason. |
 | Fallback report | A model that fails or returns no valid report does not prevent the delivery of the evidence. |
-| Redaction | Known secret formats are removed from the evidence, the alert text, the report, and the log. |
+| Redaction | Pattern rules remove known secret formats from the evidence, the alert text, the report, and the log, within their [limits](docs/security.md#redaction-and-its-limits). |
 | Deduplication | An alert with the same fingerprint is investigated once within 30 minutes by default. |
 | Operational visibility | JSON log lines carry an investigation ID. Prometheus metrics count alerts, investigations, and tokens, and measure durations. |
 | Evaluation | `kube-triage eval` scores models on the failure scenarios for category, key facts, duration, and tokens. |
@@ -222,7 +222,7 @@ The delivery of reports to a Slack channel is also maintainer-confirmed.
 
 ## Security model
 
-![Security boundaries: untrusted alerts and cluster data enter the read-only agent pod, are redacted before they reach the selected model provider, and leave as a redacted report that only a person can act on](docs/images/security-boundaries.png)
+![Security boundaries: untrusted alerts and cluster data enter the read-only agent pod, pass pattern-based redaction on the way to the selected model provider, and leave as a report that only a person can act on. A panel lists what the controls do not cover.](docs/images/security-boundaries.png)
 
 - **Read-only access.** The ClusterRole allows `get`, `list`, and `watch` on the evidence resources in every namespace. It grants no access to Secrets and no write, exec, or port-forward permission.
 - **Fixed tools.** The model can call only the read-only tools in the code. The image contains no kubectl.

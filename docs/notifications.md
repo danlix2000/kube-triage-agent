@@ -63,7 +63,7 @@ curl --silent --header 'Content-Type: application/json' \
 
 Slack answers `ok`, and the message appears in the channel. Run the commands of your path in the same terminal, where `SLACK_WEBHOOK_URL` is set, and from the root of the repository.
 
-In a cluster, the agent reads `SLACK_WEBHOOK_URL` from a Kubernetes Secret, and the Helm chart never takes the URL as a value. Every key of the Secret becomes an environment variable of the agent, so the key must be exactly `SLACK_WEBHOOK_URL`. The agent never reads Secrets through the Kubernetes API: the kubelet injects the value into the container when the pod starts. The commands below pass the URL through standard input, so it does not appear in the process list.
+In a cluster, the agent reads `SLACK_WEBHOOK_URL` from a Kubernetes Secret, and the Helm chart has no value for the URL. Every key of the Secret becomes an environment variable of the agent, so the key must be exactly `SLACK_WEBHOOK_URL`. The agent never reads Secrets through the Kubernetes API: the kubelet injects the value into the container when the pod starts. The commands below pass the URL through standard input, so it does not appear in the process list.
 
 ## Path A: the agent in the kind cluster
 

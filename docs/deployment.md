@@ -98,7 +98,7 @@ helm upgrade --install kube-triage-agent oci://ghcr.io/danlix2000/charts/kube-tr
 
 Point the webhook receiver of your Alertmanager at `http://kube-triage-agent.kube-triage.svc:8080/webhook/alertmanager`, and add the label `triage: enabled` to the alert rules that the agent should investigate. With the Prometheus Operator, the chart can create the rules and the route itself. [Path D](existing-cluster.md) describes the installation into an existing cluster.
 
-All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in [configuration.md](configuration.md), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled name, and it rejects keys for sensitive values.
+All settings come from [values.yaml](../deploy/helm/kube-triage-agent/values.yaml). `config` and `llm` map to the environment variables in [configuration.md](configuration.md), and empty values leave the defaults of the agent in place. The values schema rejects unknown keys, so a value cannot be set under a misspelled name, and it has no key for a credential.
 
 | Value | Default | Purpose |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ The pod runs as a non-root user with a read-only root filesystem, no capabilitie
 
 ### Secrets
 
-The chart never takes sensitive values. Create a Secret in the release namespace and set `existingSecret` to its name. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. The kubelet injects them when the pod starts, so the agent itself never reads Secrets through the API, and a changed Secret takes effect after `kubectl rollout restart deployment/kube-triage-agent`. [notifications.md](notifications.md) shows the Slack example for each path.
+The chart has no value for a credential. Create a Secret in the release namespace and set `existingSecret` to its name. Do not put a credential into `extraEnv`, which the chart copies into the Deployment as plain text. Every key of the Secret becomes an environment variable of the agent, so the keys are the variable names: `WEBHOOK_TOKEN`, `SLACK_WEBHOOK_URL`, `LLM_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. The kubelet injects them when the pod starts, so the agent itself never reads Secrets through the API, and a changed Secret takes effect after `kubectl rollout restart deployment/kube-triage-agent`. [notifications.md](notifications.md) shows the Slack example for each path.
 
 On EKS, the agent receives AWS credentials from EKS Pod Identity and needs no AWS keys in the Secret.
 

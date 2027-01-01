@@ -22,7 +22,7 @@ Each entry records one decision in a short architecture decision record: the con
 
 **Context.** Logs, events, and container specs can contain passwords, tokens, and connection strings. Hosted models are external services, and even a local model should not see more than it needs.
 
-**Decision.** Tool results pass through the redactor and are limited in size before they reach a model. Container logs are shortened to their most recent lines before they are redacted. The redactor removes private keys, JSON Web Tokens, bearer tokens, cloud and provider keys, Slack webhook URLs, passwords in URLs, and the values of keys that name a secret. Container specs list environment variables by name and source only, so their values are never collected. Every string of the report and every log message is redacted again.
+**Decision.** Tool results pass through the redactor and are limited in size before they reach a model. Container logs are shortened to their most recent lines before they are redacted. The redactor removes private keys, JSON Web Tokens, bearer tokens, cloud and provider keys, Slack webhook URLs, passwords in URLs, and the values of keys that name a secret. Container specs list environment variables by name and source, without the values in the specification. Every string of the report and every log message is redacted again.
 
 **Consequences.** A complete secret in a known format is removed from a log line before it reaches the model, the report, or the log of the agent. The rules are regular expressions, so they can miss a secret in an unusual format or one whose beginning was cut off, and they can remove a harmless value, as [security.md](security.md#redaction-and-its-limits) describes. `Redactor.extend` adds rules for formats specific to an organisation.
 
@@ -64,7 +64,7 @@ Each entry records one decision in a short architecture decision record: the con
 
 **Decision.** The ClusterRole excludes ConfigMaps unless `rbac.readConfigMaps` is set to `true`. The built-in tools never read ConfigMaps. They see which ConfigMap a container references, through the names in the container spec, and the error that the application logs.
 
-**Consequences.** The default permissions stay minimal, and the `bad-config` scenario is still diagnosed from the application log and the ConfigMap reference. A deployment that adds a tool which reads ConfigMaps enables the value explicitly, and redaction still applies to whatever that tool returns.
+**Consequences.** The default permissions stay minimal, and the `bad-config` scenario is still diagnosed from the application log and the ConfigMap reference. A deployment that adds a tool which reads ConfigMaps enables the value explicitly. Redaction, with its [limits](security.md#redaction-and-its-limits), is then the only control for the credentials in a ConfigMap.
 
 ## Deduplication with a cooldown
 

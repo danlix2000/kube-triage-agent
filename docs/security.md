@@ -2,13 +2,13 @@
 
 This page describes the trust boundaries of the agent, the control at each boundary, and what each control does not cover. [SECURITY.md](../SECURITY.md) explains how to report a vulnerability.
 
-![Security boundaries: untrusted alerts and cluster data enter the read-only agent pod, are redacted before they reach the selected model provider, and leave as a redacted report that only a person can act on](images/security-boundaries.png)
+![Security boundaries: untrusted alerts and cluster data enter the read-only agent pod, pass pattern-based redaction on the way to the selected model provider, and leave as a report that only a person can act on. A panel lists what the controls do not cover.](images/security-boundaries.png)
 
 ## Controls and their limits
 
 | Control | What it does | What it does not cover |
 | --- | --- | --- |
-| Read-only ClusterRole | Prevents every change to the cluster and every read of a Secret | It spans all namespaces, so it does not separate tenants |
+| Read-only ClusterRole | Grants the service account of the agent no write access and no access to Secrets | It spans all namespaces, so it does not separate tenants, and it does not apply to runs on your machine |
 | Fixed set of read-only tools | The model cannot run a command or call another API | The model chooses names within the permitted reads |
 | Redaction and evidence size limits | Remove known secret formats from tool results, reports, and the log, and limit the size of each result | Unusual formats, secrets that are cut off when a log is shortened, personal data, and host names |
 | Limits on turns, calls, time, and size | End every investigation | They do not limit how many alerts a caller sends |
@@ -42,12 +42,12 @@ The sender of an alert chooses its namespace. This scoping therefore keeps an in
 
 ## Secrets
 
-- The agent has no permission to read Secrets, and the code contains no such call.
-- Container specifications list environment variables by name and source only. The evidence can show the name of a Secret and its key, but never a value from the specification.
+- The ClusterRole of the Helm chart grants no access to Secrets, and the code contains no call that reads them.
+- The evidence lists environment variables by name and source, without the values in the specification. It can show the name of a Secret and its key.
 - ConfigMaps are not readable unless `rbac.readConfigMaps` is enabled. No built-in tool reads them.
-- The agent receives its own credentials as environment variables from the Secret that `existingSecret` names. The Helm values schema rejects keys for sensitive values.
+- The agent receives its own credentials as environment variables from the Secret that `existingSecret` names. The Helm values schema has no key for a credential, but it does not check the entries of `extraEnv`, so do not put a credential there.
 
-An application can still write a secret into its log or into an event. Redaction is the only control for this case.
+These controls do not cover a secret outside a Secret object. An application can write one into its log or into an event, and some fields of a specification, such as the command of a probe, are collected as they were written. Redaction is the only control for these cases, and it has [limits](#redaction-and-its-limits).
 
 ## Redaction and its limits
 
@@ -89,7 +89,7 @@ Give the token only to Alertmanager. A sender with access can also reuse the fin
 
 ## Model providers
 
-The provider receives the prompts, which contain the redacted alert and evidence: pod names, log lines, events, images, and configuration names. Choose a provider that may process this data.
+The provider receives the prompts, which contain the alert and the evidence: pod names, log lines, events, images, and configuration names. Redaction reduces the exposure of secrets but does not rule it out, so choose a provider that may process this data.
 
 | Provider | Destination of the evidence |
 | --- | --- |

@@ -108,7 +108,7 @@ Do this once per AWS account:
 
 ### AWS credentials
 
-Use short-lived credentials from IAM Identity Center with `aws configure sso`. They expire after a few hours, and nothing secret is stored on your disk for longer. Avoid long-lived access keys of an IAM user: anyone who copies them keeps access until you delete them.
+Use short-lived credentials from IAM Identity Center with `aws configure sso`. They expire after a few hours, so no long-lived access key is stored on your disk. Avoid long-lived access keys of an IAM user: anyone who copies them keeps access until you delete them.
 
 ```sh
 aws configure sso
