@@ -57,7 +57,7 @@ Ollama runs open models on your own machine. [Path A](path-a-kind-ollama.md) set
 | `qwen3:8b`, the default | 5.2 GB, about 6 GB of memory | The larger model, for machines with a GPU or Apple silicon. It is slow on a CPU. |
 | `qwen3:4b-instruct` | 2.5 GB, about 3 GB of memory | The faster model, for machines with 8 GB of memory or without a GPU |
 
-The [recorded evaluation](evaluation.md#results) covers `qwen3:4b-instruct` only, so no accuracy has been measured for `qwen3:8b`.
+The [recorded evaluation](evaluation.md#results) covers `qwen3:4b-instruct` only. The maintainer confirmed a run with `qwen3:8b`, but its accuracy has not been measured.
 
 Select the smaller model with `LLM_MODEL=qwen3:4b-instruct`. For the agent in the kind cluster, export it before `make deploy` or `make up`.
 
@@ -261,7 +261,7 @@ aws bedrock list-inference-profiles --region us-east-1 \
 
 ### Models
 
-These Claude models support tool calling, structured output, and the Converse API on Bedrock. Only the default model has recorded results with this project, as [validation.md](validation.md#areas-without-validation) states:
+These Claude models support tool calling, structured output, and the Converse API on Bedrock. Only the default model has preserved results with this project, as [validation.md](validation.md#areas-without-validation) states:
 
 | Model | Inference profile in a US region | Use |
 | --- | --- | --- |
@@ -270,7 +270,7 @@ These Claude models support tool calling, structured output, and the Converse AP
 | Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Stronger reasoning. It always thinks before it answers, which adds output tokens. |
 | Claude Opus 5.5 | `us.anthropic.claude-opus-5-5` | The largest of these models, for incidents with ambiguous or conflicting evidence |
 
-Bedrock charges per input and output token, at the prices on the official [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/). In the recorded evaluation, an investigation with the default model used 12,282 tokens at the median. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens.
+Bedrock usage is billable and depends on the number of input and output tokens. In the recorded evaluation, an investigation with the default model used 12,282 tokens at the median. The agent limits the conversation to 40,000 characters and 5 model turns, which caps the input of one investigation at about 85,000 tokens.
 
 [design-decisions.md](design-decisions.md#claude-haiku-45-as-the-default-bedrock-model) explains why Claude Haiku 4.5 is the default. It is an older model, so check its lifecycle status on its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html) from time to time.
 

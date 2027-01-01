@@ -2,7 +2,8 @@
 
 This guide deploys the agent to Amazon EKS, where it uses Claude on Amazon Bedrock. Terraform creates the cluster, and a single command deploys the monitoring stack and the agent. The agent receives temporary AWS credentials from EKS Pod Identity, so no AWS access keys are stored in the cluster.
 
-The deployment creates [billable AWS resources](#billable-resources). Run `make aws-down` when you no longer need them.
+> [!WARNING]
+> This guide creates billable AWS resources: an EKS cluster, two EC2 nodes with their volumes, a NAT gateway with a public IPv4 address, a KMS key, control plane logs, and container images. They exist until you remove them, whether or not the agent investigates an alert. Amazon Bedrock usage is billable as well. [Teardown](#teardown) describes the removal.
 
 Values that you must replace are written in capitals, such as `YOUR_PUBLIC_IP`. The text next to each one explains how to find it.
 
@@ -36,24 +37,6 @@ You also need:
 - Bedrock access to Claude Haiku 4.5, set up once per account as [Enable model access](llm-providers.md#enable-model-access) describes.
 
 Docker builds the image for `linux/amd64`. On an Apple silicon Mac, Docker Desktop builds it through emulation, which is slower.
-
-## Billable resources
-
-AWS charges for these resources from their creation until `make aws-down` removes them, whether or not the agent investigates an alert:
-
-| Resource | Charged by | Prices |
-| --- | --- | --- |
-| EKS control plane in standard support | Time | [Amazon EKS](https://aws.amazon.com/eks/pricing/) |
-| Two Spot nodes | Time | [Amazon EC2 Spot](https://aws.amazon.com/ec2/spot/pricing/) |
-| Two encrypted 20 GiB gp3 volumes | Provisioned size and time | [Amazon EBS](https://aws.amazon.com/ebs/pricing/) |
-| NAT gateway and its public IPv4 address | Time and processed data | [Amazon VPC](https://aws.amazon.com/vpc/pricing/) |
-| KMS key for the Secrets of the cluster | Time | [AWS KMS](https://aws.amazon.com/kms/pricing/) |
-| Audit and authenticator logs of the control plane | Ingested and stored data | [Amazon CloudWatch](https://aws.amazon.com/cloudwatch/pricing/) |
-| Agent images in the registry | Stored data | [Amazon ECR](https://aws.amazon.com/ecr/pricing/) |
-
-Amazon Bedrock also charges for the tokens of each investigation, at the prices on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/).
-
-Prices depend on the region and change over time, so check them before you deploy. With `budget_email`, Terraform also creates a budget that sends an email when the monthly spend of the account exceeds `budget_limit_usd`. The budget sends a message but does not stop any resource.
 
 ## Commands
 
@@ -114,7 +97,7 @@ It prints an address such as `198.51.100.7`. Open `deploy/aws/terraform/terrafor
 allowed_cidrs = ["YOUR_PUBLIC_IP/32"]
 ```
 
-To receive an email when the monthly spend of the account exceeds `budget_limit_usd`, also set `budget_email` to your address. Behind a VPN or a corporate proxy, use the address that `curl https://checkip.amazonaws.com` prints while you are connected.
+Behind a VPN or a corporate proxy, use the address that `curl https://checkip.amazonaws.com` prints while you are connected. These variables are available:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -127,8 +110,8 @@ To receive an email when the monthly spend of the account exceeds `budget_limit_
 | `node_count` | `2` | Number of nodes |
 | `bedrock_model_id` | `anthropic.claude-haiku-4-5-20251001-v1:0` | Model that the agent may invoke |
 | `bedrock_inference_profile_id` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Inference profile that the agent calls. It must end with `bedrock_model_id`. |
-| `budget_email` | empty | Email address of the budget alert. Empty creates no budget. |
-| `budget_limit_usd` | `50` | Monthly spend of the account above which the alert is sent |
+| `budget_email` | empty | Email address for the alert of an optional AWS budget. Empty creates no budget. |
+| `budget_limit_usd` | `50` | Monthly limit of this budget for the whole account, in USD |
 | `ecr_repository_name` | `kube-triage-agent` | Name of the ECR repository |
 | `vpc_cidr` | `10.40.0.0/16` | CIDR block of the VPC |
 | `environment`, `tags` | `demo`, none | Tags on every resource |
@@ -147,7 +130,7 @@ make aws-up
 | --- | --- |
 | Prerequisites | The same output as `make aws-prereqs`. Check that the account is the one that you want to use. |
 | Terraform init | `Terraform has been successfully initialized!` |
-| Terraform plan | The plan, ending with `Plan: 65 to add, 0 to change, 0 to destroy.`, or 66 with a budget, and the question `Do you want to perform these actions?`. Type `yes` and press Enter. |
+| Terraform plan | The plan, ending with `Plan: 65 to add, 0 to change, 0 to destroy.`, or 66 when `budget_email` is set, and the question `Do you want to perform these actions?`. Type `yes` and press Enter. |
 | Terraform apply | The progress of each resource, ending with `Apply complete!` and the outputs `agent_role_arn`, `bedrock_model`, `cluster_name`, `ecr_repository_url`, `kubernetes_version`, `region`, and `update_kubeconfig_command` |
 | Kubeconfig | `Added new context kube-triage-aws to` your kubeconfig file, which also makes it the current context, then both nodes `Ready`, with their instance types and the capacity type `SPOT` |
 | Image | `Login Succeeded` from the ECR login, the Docker build, and the push of a tag made of the version, the git revision, and the build time |
@@ -208,22 +191,30 @@ kubectl --context kube-triage-aws --namespace monitoring get secret kube-prometh
 
 ## Teardown
 
+> [!WARNING]
+> `make aws-down` uninstalls **every** Helm release in the cluster, including releases that this guide did not install, and deletes the `demo` namespace. Both happen before Terraform asks for the only confirmation, and declining it does not restore them. Run the target only when you want to remove the whole environment.
+
+Check these points first:
+
+- **Releases.** The target always uses the context `kube-triage-aws`. `helm list --kube-context kube-triage-aws --all-namespaces` shows what it will uninstall.
+- **AWS account.** The target prints the account of your credentials but does not compare it with the account of the deployment. Sign in with the identity that ran `make aws-up`.
+- **Terraform state.** Terraform cannot destroy the resources without its state, `deploy/aws/terraform/terraform.tfstate`, which git ignores. Keep that file until the teardown has finished. It records the account ID and the settings of every resource, so do not share it. [deployment.md](deployment.md#terraform-state-in-amazon-s3) shows how to keep the state in S3 instead.
+
+Then remove the environment:
+
 ```sh
 make aws-down
 ```
 
-> [!WARNING]
-> `make aws-down` uninstalls **every** Helm release in the cluster, including releases that this guide did not install, and deletes the `demo` namespace. It does this before Terraform asks for confirmation. Run it only when you want to remove the whole environment.
+The target checks the tools and the credentials. It then removes the Helm releases and the `demo` namespace, so that nothing that Kubernetes created in AWS blocks the deletion of the VPC. Finally, it runs `terraform destroy`, which prints a plan that destroys every resource in the Terraform state and asks for `yes`. The destruction ends with `Destroy complete!`, and the script removes the `kube-triage-aws` context from your kubeconfig. If the cluster is unreachable, for example because your IP address changed, the target skips the Kubernetes cleanup and continues with Terraform.
 
-The target first checks the tools and the credentials and prints the AWS account. It then removes the Helm releases and the `demo` namespace, so that nothing that Kubernetes created in AWS blocks the deletion of the VPC. Finally, it runs `terraform destroy`, which prints a plan that destroys every resource in the Terraform state and asks for `yes`. The destruction ends with `Destroy complete!`. The script then removes the `kube-triage-aws` context from your kubeconfig and reminds you to check the billing console. If the cluster is unreachable, for example because your IP address changed, `make aws-down` skips the Kubernetes cleanup and still destroys everything with Terraform.
-
-If a Helm release cannot be uninstalled, the target stops before Terraform runs, so the AWS resources remain and AWS continues to charge for them. Fix the cause and run `make aws-down` again, or destroy the resources directly:
+**When a Helm release or the `demo` namespace cannot be removed, the target stops before Terraform runs.** The billable AWS resources then remain. Fix the cause and run `make aws-down` again, or destroy the resources directly. This command asks for `yes` after it prints its plan:
 
 ```sh
 terraform -chdir=deploy/aws/terraform destroy
 ```
 
-AWS reports costs with a delay of up to 24 hours, so check the [Billing and Cost Management console](https://console.aws.amazon.com/costmanagement/home) after that time. List anything that still carries the project tag, with your region when you changed it:
+Confirm that no resource remains. This command lists everything that still carries the project tag. Replace the region if you changed it:
 
 ```sh
 aws resourcegroupstaggingapi get-resources --region us-east-1 \
@@ -232,8 +223,6 @@ aws resourcegroupstaggingapi get-resources --region us-east-1 \
 ```
 
 It prints an empty list, apart from the KMS key, which stays in the `PendingDeletion` state for 7 days before AWS deletes it. Deleted resources can appear in this list for a short while.
-
-Terraform keeps its state in `deploy/aws/terraform/terraform.tfstate`, which git ignores. Keep that file until `make aws-down` has finished, because Terraform cannot destroy the resources without it. The file records the account ID and the settings of every resource, so do not share it. [deployment.md](deployment.md#terraform-state-in-amazon-s3) shows how to keep the state in S3 instead.
 
 ## Common errors
 

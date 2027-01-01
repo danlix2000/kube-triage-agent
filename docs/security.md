@@ -10,7 +10,7 @@ This page describes the trust boundaries of the agent, the control at each bound
 | --- | --- | --- |
 | Read-only ClusterRole | Prevents every change to the cluster and every read of a Secret | It spans all namespaces, so it does not separate tenants |
 | Fixed set of read-only tools | The model cannot run a command or call another API | The model chooses names within the permitted reads |
-| Redaction | Removes known secret formats before text reaches a model, a report, or the log | Unusual formats, personal data, and host names |
+| Redaction and evidence size limits | Remove known secret formats from tool results, reports, and the log, and limit the size of each result | Unusual formats, secrets that are cut off when a log is shortened, personal data, and host names |
 | Limits on turns, calls, time, and size | End every investigation | They do not limit how many alerts a caller sends |
 | Webhook token and NetworkPolicy | Restrict who can start an investigation | Both are disabled by default |
 | Pod security settings | Run the container as a non-root user with a read-only root filesystem, without Linux capabilities or privilege escalation, and with the `RuntimeDefault` seccomp profile | The permissions of the service account and outbound network traffic |
@@ -51,13 +51,13 @@ An application can still write a secret into its log or into an event. Redaction
 
 ## Redaction and its limits
 
-Redaction applies pattern rules to the alert text and to every tool result before they enter a prompt. The report, the error messages, and the log lines are redacted again. The rules cover private key blocks, JSON Web Tokens, `Authorization` headers, AWS access key IDs, GitHub and Slack tokens, Slack webhook URLs, API keys of model providers, passwords in URLs, and the values of keys such as `password` or `token`. [architecture.md](architecture.md#redaction-and-limits) lists them.
+Redaction applies pattern rules to the alert text and to tool results before they enter a prompt. The report with its error messages and the log lines of the agent are redacted as well. The rules cover private key blocks, JSON Web Tokens, `Authorization` headers, AWS access key IDs, GitHub and Slack tokens, Slack webhook URLs, API keys of model providers, passwords in URLs, and the values of keys such as `password` or `token`. [architecture.md](architecture.md#redaction-and-evidence-size-limits) lists them.
 
-Redaction is a best-effort control. These values can pass:
+Redaction is a best-effort control. Values that can pass include:
 
 - A secret without a recognisable format or key name, such as an AWS secret access key alone on a line or a password within a sentence.
 - A password in a command-line flag without a separator, such as `-pPASSWORD`.
-- A secret whose beginning is outside the collected lines. The log is shortened before it is redacted, so a private key without its first line is not recognised.
+- A secret whose beginning was cut off. Container logs are shortened to their most recent lines before they are redacted, so the rest of a private key without its first line is not recognised.
 - Email addresses, host names, IP addresses, user names, and business data. No rule covers them.
 
 Prevent secrets in logs at their source. `Redactor.extend` in [redact.py](../src/kube_triage_agent/redact.py) adds rules for formats of your organisation. This needs a change in the code, because no setting adds rules.
@@ -118,14 +118,14 @@ Monitor `kube_triage_alerts_received_total{outcome="queue_full"}`, `kube_triage_
 
 | Command | Cluster that it uses |
 | --- | --- |
-| Make targets for the kind cluster, including `make eval` | Always the context `kind-kube-triage` |
+| Make targets for the kind cluster | Always the context `kind-kube-triage`, except that a `--context` in the `ARGS` of `make eval` overrides it |
 | `make aws-up`, `make aws-down` | Always the context `kube-triage-aws`. `make aws-up` also makes it the current context of your kubeconfig. |
 | `kube-triage investigate` and `kube-triage inspect` | `--context`, then `KUBE_TRIAGE_KUBE_CONTEXT`, then the current context |
 | `make run`, `kube-triage serve` | `KUBE_TRIAGE_KUBE_CONTEXT`, then the current context |
-| `kube-triage eval` | `--context`, then `KUBE_TRIAGE_KUBE_CONTEXT`, then the current context, without a confirmation |
+| `kube-triage eval` | `--context`, then `KUBE_TRIAGE_KUBE_CONTEXT`, then the current context |
 | The kubectl and Helm commands of Path D | The current context |
 
-Check the current context with `kubectl config current-context` before you use a command that depends on it. Always pass `--context` to `kube-triage eval`, because it changes the cluster.
+Check the current context with `kubectl config current-context` before you use a command that depends on it. `kube-triage eval` changes the cluster, does not check that it is a test cluster, and does not ask for confirmation, so always pass `--context` to it.
 
 ## AWS account, region, and ownership
 
@@ -139,7 +139,7 @@ Use a sandbox account, because the identity that runs Terraform needs broad perm
 
 ## Evaluation and fault injection
 
-`kube-triage eval` runs kubectl with your credentials. Use it only on a test cluster.
+`kube-triage eval` runs kubectl with your credentials, in any context that [Kubernetes context isolation](#kubernetes-context-isolation) describes. Use it only on a test cluster.
 
 - The harness works in namespaces that it creates with the label `app.kubernetes.io/managed-by=kube-triage-eval`. It leaves an existing namespace without this label unchanged and records an error.
 - It accepts four kinds of Chaos Mesh experiments and refuses selectors that name other namespaces, pods, or clusters.
@@ -150,7 +150,13 @@ Use a sandbox account, because the identity that runs Terraform needs broad perm
 
 ## Cleanup and Terraform state
 
-`make aws-down` first uninstalls every Helm release in the cluster of the context `kube-triage-aws` and deletes the `demo` namespace. **This happens before Terraform asks for confirmation.** Do not install other applications in this cluster, and run the target only when you want to remove the environment. Terraform then shows its plan and destroys the resources after you type `yes`. When a release cannot be uninstalled, the target stops before Terraform runs, so the AWS resources remain until you run it again.
+`make aws-down` removes the environment of Path C. It has these limits:
+
+- **The only confirmation comes late.** The target uninstalls every Helm release in the cluster of the context `kube-triage-aws` and deletes the `demo` namespace before Terraform shows its plan and asks for `yes`. Do not install other applications in this cluster.
+- **The account is not checked.** The target prints the AWS account of the active credentials but does not compare it with the account of the deployment.
+- **A failed removal stops the target.** When a Helm release or the `demo` namespace cannot be removed, Terraform does not run, and the billable AWS resources remain until you fix the cause and run the target again.
+
+[Teardown](path-c-eks-bedrock.md#teardown) lists what to check before you run it.
 
 The Terraform state records every resource, including the account ID and the settings of the cluster:
 

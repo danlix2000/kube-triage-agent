@@ -6,7 +6,7 @@ kube-triage-agent is a single Python process. It receives alerts from Alertmanag
 
 ![System architecture: Prometheus and Alertmanager detect a failure and call the webhook of the agent, which collects evidence through the Kubernetes API with read-only tools, redacts it, works with one selected model provider, and sends a report to Slack, where an engineer reviews it and applies the fix](images/architecture.png)
 
-The green area marks the read-only investigation boundary. Everything inside it runs in the agent pod with a service account that cannot change the cluster. The model provider and Slack are outside this boundary and receive redacted text only. [security.md](security.md) describes each boundary and its limits.
+The green area marks the read-only investigation boundary. Everything inside it runs in the agent pod with a service account that cannot change the cluster. The model provider and Slack are outside this boundary. Evidence and reports are redacted before they cross it. [security.md](security.md) describes each boundary and the limits of its controls.
 
 | Component | Code | Responsibility |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ The green area marks the read-only investigation boundary. Everything inside it 
 | Agent | [agent/](../src/kube_triage_agent/agent) | The LangGraph graph, the deterministic evidence plan, the tools that the model may call, the report parser, and the fallback report |
 | Kubernetes tools | [k8s/](../src/kube_triage_agent/k8s) | Read-only calls through the official Kubernetes Python client, each returning a compact model or an error result |
 | Prometheus tools | [prometheus.py](../src/kube_triage_agent/prometheus.py) | Instant queries for container memory and restarts |
-| Redaction | [redact.py](../src/kube_triage_agent/redact.py), [tool_output.py](../src/kube_triage_agent/tool_output.py) | Removes secrets from every tool output and truncates it before it can reach a model |
+| Redaction and evidence size limits | [redact.py](../src/kube_triage_agent/redact.py), [tool_output.py](../src/kube_triage_agent/tool_output.py) | Replaces known secret formats in tool results and limits the size of each result |
 | LLM providers | [llm/](../src/kube_triage_agent/llm) | Builds a LangChain chat model for the provider in `LLM_PROVIDER` |
 | Prompts | [prompts/](../src/kube_triage_agent/prompts) | Versioned prompt templates |
 | Notifiers | [notify/](../src/kube_triage_agent/notify) | Console and Slack delivery of the report |
@@ -29,7 +29,7 @@ The green area marks the read-only investigation boundary. Everything inside it 
 1. An alert fires after its condition holds for 1 minute. Alertmanager waits another 10 seconds to group alerts, then calls the webhook.
 2. The webhook server validates the payload, skips resolved alerts and duplicates, queues the other alerts, and answers `202 Accepted` with an outcome for each alert.
 3. A worker takes the alert from the queue. `parse_alert` normalises it into an incident, and `gather_evidence` reads the evidence for this type of alert from the Kubernetes API and, when it is configured, from Prometheus.
-4. Every tool output is redacted and truncated before it enters the conversation with the model.
+4. [Redaction and evidence size limits](#redaction-and-evidence-size-limits) apply to the tool results before they enter the conversation with the model.
 5. In `investigate`, the model reads the alert and the evidence and may call more read-only tools, within the limits below.
 6. In `report`, the model writes the report as JSON. The agent validates it, asks once more when it is invalid, and otherwise builds the fallback report.
 7. The agent redacts every string of the report and passes it to the notifiers.
@@ -216,9 +216,11 @@ The Prometheus tools exist only when `KUBE_TRIAGE_PROMETHEUS_URL` is set. The co
 
 When a lookup that adds to a result fails, such as the StorageClass of a claim or the pods of a Job, the result holds the error of that lookup and keeps everything else. The Job tool reads the logs of at most three failed pods, the newest first, with 20 lines each, and cuts each log to a quarter of the output limit. The node events come from every namespace, because a node is not namespaced and its events are recorded in the `default` namespace.
 
-## Redaction and limits
+## Redaction and evidence size limits
 
-Before any tool output can reach a model, the agent redacts sensitive values and then truncates the output to `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS`, 8000 characters by default. Logs are truncated to keep the most recent lines. Redaction replaces these values with `[REDACTED]`:
+The agent redacts tool results and limits each one to `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS`, 8000 characters by default, before they enter a prompt. Container logs are an exception to this order: the agent first shortens them to their most recent lines and then redacts them. A secret whose beginning was cut off, such as a private key without its first line, can therefore pass.
+
+Redaction replaces these values with `[REDACTED]`:
 
 - Private key blocks
 - JSON Web Tokens, including Kubernetes service account tokens
@@ -233,9 +235,9 @@ Every string of the report is redacted again before a notifier receives it, and 
 
 | Data | Source | Destination |
 | --- | --- | --- |
-| Alert labels and annotations | Alertmanager | The agent, in memory, then redacted to the model and into the report |
-| Pod status, events, logs, workloads, Jobs, CronJobs, autoscalers, volume claims, StorageClasses, Services, EndpointSlices, and node conditions | Kubernetes API, read with get and list | The agent, in memory, then redacted and truncated to the model |
-| Memory and restart metrics | Prometheus HTTP API | The agent, in memory, then redacted and truncated to the model |
+| Alert labels and annotations | Alertmanager | The agent, in memory, then the model and the report, redacted |
+| Pod status, events, logs, workloads, Jobs, CronJobs, autoscalers, volume claims, StorageClasses, Services, EndpointSlices, and node conditions | Kubernetes API, read with get and list | The agent, in memory, then the model, redacted and within the evidence size limits |
+| Memory and restart metrics | Prometheus HTTP API | The agent, in memory, then the model, redacted and within the evidence size limits |
 | Prompts with the redacted evidence | The agent | The selected LLM provider: the Ollama endpoint, Amazon Bedrock, the Anthropic API, or an OpenAI compatible endpoint |
 | The report, redacted | The model and the agent | The container log through the console notifier, and Slack |
 | Fingerprints of queued alerts | The webhook server | Memory only, forgotten after the cooldown or a restart |

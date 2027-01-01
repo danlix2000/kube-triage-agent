@@ -38,8 +38,8 @@ settings:
 Create the app from the manifest and install it:
 
 1. Open <https://api.slack.com/apps> and sign in to your workspace.
-2. Choose **Create New App**, then **Paste a manifest**. Slack changes the layout of this dialog from time to time. If the labels differ, choose any option that creates an app from a manifest, such as **From a manifest**. The manifest works with each of them.
-3. Pick your workspace, paste the manifest, choosing YAML if the dialog asks for a format, review the summary, and choose **Create**.
+2. Choose **Create New App**, then **Paste a manifest**. Slack changes the layout of this page from time to time. If the labels differ, choose any option that creates an app from a manifest, such as **From a manifest**. The manifest works with each of them.
+3. Pick your workspace, paste the manifest, choosing YAML if Slack asks for a format, review the summary, and choose **Create**.
 4. Install the app to the workspace, with **Install App** in the menu on the left or the install button on the page of the app. Because of the `incoming-webhook` scope, Slack asks where the app should post. Select the dedicated channel and choose **Allow**.
 5. Installing creates the first webhook for that channel automatically. Open **Incoming Webhooks** under **Features** in the menu on the left, and copy the URL from the **Webhook URL** column. It has the form `https://hooks.slack.com/services/T.../B.../...`.
 
@@ -96,7 +96,7 @@ kubectl --context kind-kube-triage --namespace kube-triage logs deployment/kube-
 
 The line contains `"notifiers": ["console", "slack"]`. `make deploy` and `make up` install the release with their own values and reset these two, so run the `helm upgrade` command again after either of them.
 
-The upgrade started a new pod, which has not seen any alert. Alertmanager sends an alert that is already firing again only after an hour, so start a new incident, which creates a new pod and a new alert:
+The upgrade started a new pod, which has not seen any alert. Alertmanager sends an alert that is already firing again only after an hour, so start a new incident, which creates a new pod and a new alert. `make scenario-reset` deletes the `demo` namespace with every scenario in it:
 
 ```sh
 make scenario-reset
@@ -158,7 +158,7 @@ kubectl --context kube-triage-aws --namespace kube-triage logs deployment/kube-t
 
 The line contains `"notifiers": ["console", "slack"]`. `make aws-up` installs the release with its own values and resets these two, so run the `helm upgrade` command again after it.
 
-Start a new incident, so that a new alert fires for the new pod of the agent:
+Start a new incident, so that a new alert fires for the new pod of the agent. The first command deletes the `demo` namespace with every scenario in it:
 
 ```sh
 kubectl --context kube-triage-aws delete namespace demo --ignore-not-found
@@ -242,7 +242,9 @@ Stop the server with Ctrl+C, load the new URL into the same terminal, and start 
 
 ## What the Slack message contains
 
-This is the same on every path. Each report becomes one message with a coloured bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and grey for anything else, including `not provided`. The message contains:
+This section describes the format. The repository contains no recorded Slack message, and the [recorded reports](validation.md#recorded-reports) are console output.
+
+The format is the same on every path. Each report becomes one message with a coloured bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and grey for anything else, including `not provided`. The message contains:
 
 | Part | Content |
 | --- | --- |
@@ -255,7 +257,7 @@ This is the same on every path. Each report becomes one message with a coloured 
 | Suggested commands | The commands in a code block, without their descriptions, marked as not executed by the agent |
 | Footer | Whether the model or the evidence fallback wrote the report, the model, the prompt version, the duration, the fingerprint of the alert, and the investigation ID |
 
-Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-limits) describes. Redaction recognises known secret formats only, so limit who can read the channel.
+Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-evidence-size-limits) describes. Redaction recognises known secret formats only, so limit who can read the channel.
 
 ## Delivery failures
 

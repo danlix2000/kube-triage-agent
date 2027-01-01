@@ -1,22 +1,29 @@
 # Validation
 
-This page states what has been tested, with which kind of evidence, and what has not been tested. [evaluation.md](evaluation.md) describes the evaluation harness and explains every recorded result.
+This page states what has been tested, on which basis, and what has not been tested. [evaluation.md](evaluation.md) describes the evaluation harness and explains every recorded result.
 
-| Class of evidence | What it shows | What it does not show |
-| --- | --- | --- |
-| [Live Kubernetes validation](#live-kubernetes-validation) | The scenarios and the evidence tools work against a real cluster | The quality of the conclusions of a model |
-| [Model evaluation](#model-evaluation) | How often a hosted and a local model name the expected category and facts of a known failure | The diagnostic accuracy in production |
-| [Simulated model tests in CI](#simulated-model-tests-in-ci) | The software works from the alert to the end of the investigation | Anything about a real model |
-| [Historical release validation](#historical-release-validation) | A complete setup worked with an earlier release | That the current release was tested in the same setup |
-| [Areas without validation](#areas-without-validation) | Nothing, because the repository holds no evidence for them | Whether these parts work in a live environment |
+Each result has one of these bases:
+
+- **Preserved evidence.** The repository holds the raw records or the complete report, so that you can check the result.
+- **Maintainer-confirmed.** The maintainer ran the setup and confirmed the result. The repository holds no log, screenshot, or report of the run.
+- **Simulated tests.** Automated tests in CI that never call a real model. The unit tests also replace the cluster and every endpoint with stubs.
+- **Not validated.** No live run is preserved or confirmed.
+
+| Area | Basis | What it shows | What it does not show |
+| --- | --- | --- | --- |
+| [Live Kubernetes validation](#live-kubernetes-validation) | Preserved evidence | The scenarios and the evidence tools work against a real cluster | The quality of the conclusions of a model |
+| [Model evaluation](#model-evaluation) | Preserved evidence | How often a hosted and a local model name the expected category and facts of a known failure | The diagnostic accuracy in production |
+| [Simulated model tests in CI](#simulated-model-tests-in-ci) | Simulated tests | The software works from the alert to the end of the investigation | Anything about a real model |
+| [Historical release validation](#historical-release-validation) | Maintainer-confirmed, with preserved evidence for two setups | A complete setup worked with an earlier release | That the current release was tested in the same setup |
+| [Areas without validation](#areas-without-validation) | Not validated | Nothing | Whether these parts work in a live environment |
 
 ## Live Kubernetes validation
 
-For v0.2.0, both model evaluations ran against a real kind cluster. The harness created each failure, waited until it was visible in the cluster, and then ran the same investigation as `kube-triage investigate`.
+For v0.2.0, both model evaluations ran against a real kind cluster. The harness created each failure, waited until it was visible in the cluster, and then ran the same investigation as `kube-triage investigate`. The raw records of every run are preserved in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/).
 
 | Aspect | Recorded result |
 | --- | --- |
-| Environment | Local kind clusters. The chaos scenarios were verified with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux. |
+| Environment | Local kind clusters. The maintainer verified the chaos scenarios with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux. |
 | Scenarios | All 14 scenarios produced the failure that they describe |
 | Investigations | 56, of which none ended with an error or a fallback report |
 | Objects under investigation | Pods, a Job, a PersistentVolumeClaim, a HorizontalPodAutoscaler, and a Service |
@@ -25,7 +32,7 @@ The evaluation starts each investigation itself. It therefore does not cover Ale
 
 ## Model evaluation
 
-Two models investigated the fourteen scenarios with prompt v2 and without Prometheus metrics:
+Two models investigated the fourteen scenarios with prompt v2 and without Prometheus metrics. The table summarises the same preserved records:
 
 | Model | Investigations | Correct category | Key facts named | Median time | 90th percentile | Median tokens |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -62,8 +69,6 @@ Both models chose an acceptable category in every run of the other seven scenari
 - **The models ran separately.** Details such as restart counts differ between the two evaluations.
 - **Confidence is no indicator.** Eleven of the twelve reports with a wrong category stated high confidence, and so did all 44 reports with a correct category.
 
-The raw records are in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/).
-
 ## Simulated model tests in CI
 
 CI never calls a real model. The `fake` provider returns a fixed report with the category `unknown`, so these tests show that the software works and say nothing about the quality of a diagnosis.
@@ -81,20 +86,21 @@ CI never calls a real model. The `fake` provider returns a fixed report with the
 
 ## Historical release validation
 
-These setups were run and recorded for v0.1.0. The current release added evidence tools, alert rules, and prompt v2, and no run of these setups has been recorded for it.
+The maintainer ran these setups for v0.1.0. The current release added evidence tools, alert rules, and prompt v2, and no run of these setups with it is preserved or confirmed.
 
-| Setup | Model | Start of an investigation | Versions |
-| --- | --- | --- | --- |
-| kind with Ollama | `qwen3:8b` and `qwen3:4b-instruct` | Automatically, from Alertmanager to the agent in the cluster | kind 0.33.0, Kubernetes 1.37, Ollama 0.40, Docker Engine 29 on Linux |
-| kind with Bedrock through the CLI | Claude Haiku 4.5 through `us.anthropic.claude-haiku-4-5-20251001-v1:0` | `kube-triage investigate` on the local machine | kind 0.33.0, Kubernetes 1.37, AWS CLI 2.34 |
-| Amazon EKS with Bedrock | Claude Haiku 4.5 through EKS Pod Identity | Automatically, from Alertmanager to the agent in the cluster | EKS 1.37, Terraform 1.14, AWS provider 6 |
-| An existing cluster with the kube-prometheus-stack, installed with Path D | `qwen3:4b-instruct` on an existing Ollama endpoint | Automatically, from the PrometheusRule and the AlertmanagerConfig of the chart | kind 0.33.0, Kubernetes 1.37, kube-prometheus-stack 94.2.1, Prometheus Operator 0.95 |
+| Setup | Basis | Model | Start of an investigation | Versions |
+| --- | --- | --- | --- | --- |
+| kind with Ollama | Preserved evidence | `qwen3:4b-instruct` | Automatically, from Alertmanager to the agent in the cluster | kind 0.33.0, Kubernetes 1.37, Ollama 0.40, Docker Engine 29 on Linux |
+| kind with Ollama | Maintainer-confirmed | `qwen3:8b` | Automatically, from Alertmanager to the agent in the cluster | The same as above |
+| kind with Bedrock through the CLI | Preserved evidence | Claude Haiku 4.5 through `us.anthropic.claude-haiku-4-5-20251001-v1:0` | `kube-triage investigate` on the local machine | kind 0.33.0, Kubernetes 1.37, AWS CLI 2.34 |
+| Amazon EKS with Bedrock | Maintainer-confirmed | Claude Haiku 4.5 through EKS Pod Identity | Automatically, from Alertmanager to the agent in the cluster | EKS 1.37, Terraform 1.14, AWS provider 6 |
+| An existing cluster with the kube-prometheus-stack, installed with Path D | Maintainer-confirmed | `qwen3:4b-instruct` on an existing Ollama endpoint | Automatically, from the PrometheusRule and the AlertmanagerConfig of the chart | kind 0.33.0, Kubernetes 1.37, kube-prometheus-stack 94.2.1, Prometheus Operator 0.95 |
 
-The delivery of reports to a Slack channel through an incoming webhook was also confirmed. The EKS environment was removed after the test. The repository holds no log of the EKS run and no recording of the Slack messages.
+The delivery of reports to a Slack channel through an incoming webhook is also maintainer-confirmed. The repository holds no screenshot or recording of a Slack message and no log of the EKS run, whose environment was removed after the test.
 
 ### Recorded reports
 
-Two reports of real models for the `crashloop` scenario are preserved. Both were recorded with prompt v1, so the wording of the current prompt v2 can differ.
+Two complete reports of real models for the `crashloop` scenario are preserved. Both are console output, not Slack messages. They were recorded with prompt v1, so the wording with the current prompt v2 can differ.
 
 - **Ollama.** `qwen3:4b-instruct` wrote [the report in the Path A guide](path-a-kind-ollama.md#watch-the-agent) in 494.2 seconds on a laptop CPU, after an alert from Alertmanager.
 - **Amazon Bedrock.** Claude Haiku 4.5 wrote the report below in 8.1 seconds, started with `kube-triage investigate`.
@@ -143,17 +149,20 @@ Generated by llm using bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0 with 
 
 Two details differ from the original output. The severity read `none`, which the agent now shows as `not provided` for an investigation without an alert. The third evidence item had a different punctuation mark after `env variables`.
 
+The suggested commands are preserved as the model wrote them. Do not use the `kubectl set env` command with a real connection string, which usually contains a password. Supply sensitive database credentials through a Kubernetes Secret that the Deployment references with `secretKeyRef`, not as a plaintext environment value or a command-line argument.
+
 ## Areas without validation
 
-The repository holds no evidence of a live test for these areas:
+No live result is preserved or confirmed for these areas:
 
-- **Other providers.** The Anthropic API and OpenAI compatible endpoints are covered by unit tests only.
-- **Other models.** Neither the other Claude models that [llm-providers.md](llm-providers.md#models) lists nor `qwen3:8b` was part of the evaluation.
-- **Metrics in the evaluation.** No recorded result includes evidence from Prometheus.
-- **Amazon EKS with the current release.** The recorded run used v0.1.0.
-- **Node failures.** The rules and the evidence for nodes that are not ready or under pressure are covered by unit tests only.
-- **Webhook token and NetworkPolicy.** Unit tests cover the token check and the rendered manifests. No live run is recorded.
+- **Other providers.** Simulated tests cover the Anthropic API and OpenAI compatible endpoints.
+- **Other Claude models.** [llm-providers.md](llm-providers.md#models) lists them as alternatives to Claude Haiku 4.5.
+- **Accuracy of `qwen3:8b`.** The maintainer confirmed a run with this model, but it was not part of the evaluation.
+- **Metrics in the evaluation.** Neither evaluation had access to Prometheus.
+- **Amazon EKS with the current release.** The maintainer-confirmed run used v0.1.0.
+- **Node failures.** Simulated tests cover the rules and the evidence for nodes that are not ready or under pressure.
+- **Webhook token and NetworkPolicy.** Simulated tests cover the token check and the rendered manifests.
 - **Load.** The behaviour under many simultaneous alerts, a full queue, or continuous operation has not been measured.
-- **Other platforms.** The recorded runs used Linux. No run on macOS or with the arm64 image is recorded.
-- **Other Kubernetes versions.** The recorded runs used Kubernetes 1.37. The chart accepts version 1.29 or later.
-- **Terraform state in Amazon S3.** The configuration is documented but not part of a recorded run.
+- **Other platforms.** macOS and the arm64 image. The preserved and confirmed runs used Linux.
+- **Other Kubernetes versions.** The preserved and confirmed runs used Kubernetes 1.37. The chart accepts version 1.29 or later.
+- **Terraform state in Amazon S3.** The configuration is documented but was not part of a confirmed run.

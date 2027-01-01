@@ -25,7 +25,7 @@ In Kubernetes, the Helm chart sets these variables from its values and from an e
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS` | `8000` | Maximum size in characters of each tool output, after redaction. The minimum is 500. |
+| `KUBE_TRIAGE_MAX_TOOL_OUTPUT_CHARS` | `8000` | Maximum size in characters of each tool output. The minimum is 500. |
 | `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` | `5` | Maximum number of model turns in the investigation loop, from 1 to 20 |
 | `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` | `900` for ollama, `300` otherwise | Time budget of the investigation loop, up to 3600. The report is written after the loop ends, within `LLM_TIMEOUT_SECONDS` for each attempt. |
 

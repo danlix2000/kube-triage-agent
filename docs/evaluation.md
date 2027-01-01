@@ -4,7 +4,7 @@
 
 The [chaos scenarios](#chaos-scenarios) break a healthy app while it runs, with [Chaos Mesh](https://chaos-mesh.org) experiments, instead of deploying it broken. They are closer to real incidents, and they need Chaos Mesh in the cluster.
 
-[Results](#results) shows the measured results of a local and a hosted model on every scenario, and the weaknesses that they reveal. [validation.md](validation.md) places these results next to the other evidence, such as the tests in CI and the live setups.
+[Results](#results) shows the measured results of a local and a hosted model on every scenario, and the weaknesses that they reveal. [validation.md](validation.md) separates these preserved results from the simulated tests in CI and from the setups that the maintainer confirmed.
 
 ## What is measured
 
@@ -66,13 +66,16 @@ The agent stays read-only during the evaluation. Only the harness changes the cl
 
 The evaluation needs the kind cluster from `make cluster`. It does not need the monitoring stack or the agent in the cluster. `hpa-maxed` needs metrics-server, which `make metrics-server` installs, and the chaos scenarios need Chaos Mesh, which `make chaos-install` installs. Without Chaos Mesh, the runs of each chaos scenario end as errors that name `make chaos-install`. Install every optional provider package with `make install`.
 
+> [!WARNING]
+> The evaluation creates and deletes namespaces with the permissions of your kubeconfig. It does not check that the selected cluster is a test cluster, and it does not ask for confirmation. `make eval` selects the context `kind-kube-triage`, unless `ARGS` contains another `--context`. `kube-triage eval` without `--context` uses `KUBE_TRIAGE_KUBE_CONTEXT` or, when this variable is empty, the current context. After `make aws-up`, the current context is the EKS cluster.
+
 `make eval` runs `kube-triage eval` on the kind cluster and passes `ARGS` to it:
 
 ```sh
 make eval ARGS="--model fake --scenario crashloop --scenario job-failure"
 ```
 
-To evaluate on another test cluster, run the command itself with its context. Always pass `--context`, because the command otherwise uses `KUBE_TRIAGE_KUBE_CONTEXT` or the current context of your kubeconfig, without a confirmation:
+To evaluate on another test cluster, run the command itself and always pass the context of that cluster:
 
 ```sh
 uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
@@ -87,7 +90,7 @@ uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
 | `--prices` | `eval-prices.yaml` when it exists | The [prices file](#cost) |
 | `--wait-timeout` | `300` | Seconds to wait until the failure of a scenario is visible, and until the demo app of a chaos scenario is healthy |
 | `--scenarios-dir` | `scenarios` | The directory with the scenario folders |
-| `--context` | `KUBE_TRIAGE_KUBE_CONTEXT`, or the current context | The kubeconfig context. `make eval` sets `kind-kube-triage`. |
+| `--context` | `KUBE_TRIAGE_KUBE_CONTEXT`, or the current context | The kubeconfig context. `make eval` sets `kind-kube-triage`, which a `--context` in `ARGS` overrides. |
 | `--prometheus-url` | `KUBE_TRIAGE_PROMETHEUS_URL` | Prometheus for the metrics evidence. Without it, the agent investigates without metrics. |
 | `--verbose`, `-v` | Off | Log the progress of the agent |
 
@@ -194,10 +197,13 @@ The [chaos scenarios](../scenarios/README.md#chaos-scenarios) in `scenarios/chao
 ```sh
 make chaos-install
 make eval ARGS="--model fake --scenario backend-partition --scenario memory-stress --scenario container-kill"
-make chaos-uninstall
 ```
 
-`make chaos-uninstall` first deletes every Chaos Mesh experiment in the cluster while the controller still runs, so that it removes the faults it injected, then removes the release, the custom resource definitions, which Helm keeps, and the `chaos-mesh` namespace.
+`make chaos-uninstall` removes Chaos Mesh from the kind cluster without asking for confirmation. It first deletes **every** Chaos Mesh experiment in the cluster while the controller still runs, so that the controller removes the faults it injected. It then removes the release, the custom resource definitions, which Helm keeps, and the `chaos-mesh` namespace:
+
+```sh
+make chaos-uninstall
+```
 
 ### How a chaos run works
 
@@ -212,6 +218,7 @@ make chaos-uninstall
 
 Chaos Mesh needs a privileged daemon on every node, so install it only in a test cluster, such as the kind cluster of this repository. The setup limits what it can reach:
 
+- **Cluster.** `make chaos-install` and `make chaos-uninstall` work only on the kind cluster of this repository. The harness itself runs in any context that you select, as [Run the evaluation](#run-the-evaluation) warns.
 - **Namespaces.** With the namespace filter, Chaos Mesh injects faults only into pods of namespaces with the annotation `chaos-mesh.org/inject=enabled`. Only the `chaos-demo` namespace of the demo app and the `eval-` namespaces of chaos scenarios carry it. `make chaos-install` refuses to install while `kube-system`, `monitoring`, `kube-triage`, or `chaos-mesh` carries it.
 - **Selectors.** The experiments select pods by label only. Without a namespace in the selector, Chaos Mesh selects pods in the namespace of the experiment, which is the namespace of the scenario. The harness refuses any experiment that sets `namespaces`, `pods`, or `remoteCluster`, and it accepts only the kinds NetworkChaos, PodChaos, StressChaos, and Workflow. `make test` checks that no experiment names a protected namespace.
 - **Duration.** Every experiment ends by itself after at most 10 minutes, through its `duration` or the `deadline` of its workflow, also when nobody removes it.
@@ -220,7 +227,7 @@ Chaos Mesh needs a privileged daemon on every node, so install it only in a test
 
 ### Requirements of the chaos scenarios
 
-The memory stress needs cgroup v2, where the kubelet kills every process of a container that reaches its memory limit, so the container ends with `OOMKilled`. Docker Desktop and current Linux distributions use cgroup v2, which `docker info --format '{{.CgroupVersion}}'` shows as `2`. The network partition needs the `ip_set` kernel modules of the machine that runs Docker. The scenarios were verified with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux.
+The memory stress needs cgroup v2, where the kubelet kills every process of a container that reaches its memory limit, so the container ends with `OOMKilled`. Docker Desktop and current Linux distributions use cgroup v2, which `docker info --format '{{.CgroupVersion}}'` shows as `2`. The network partition needs the `ip_set` kernel modules of the machine that runs Docker. The maintainer verified the scenarios with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux.
 
 ## Read the results
 
@@ -266,7 +273,7 @@ The CI workflow [E2E](../.github/workflows/e2e.yml) runs `make eval` with the `f
 
 ## Results
 
-The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
+The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are preserved in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
 
 ### Methodology
 

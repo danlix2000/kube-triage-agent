@@ -35,7 +35,7 @@ On Linux, a kind cluster with several nodes can exceed the default inotify limit
 sudo sysctl --write fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
 ```
 
-The change lasts until the next reboot. To keep it, add both settings to a file in `/etc/sysctl.d/`. Then run `make clean` and `make up` again.
+The change lasts until the next reboot. To keep it, add both settings to a file in `/etc/sysctl.d/`. Then run `make clean`, which deletes the cluster, and `make up` again.
 
 ### make prereqs reports that the Docker daemon is not reachable
 
@@ -136,8 +136,8 @@ In Paths A, C, and D, Alertmanager sends the alerts to the agent. Work through t
 
 | Path | Check the alert in Alertmanager | Start a new incident |
 | --- | --- | --- |
-| A | `make alertmanager`, then <http://localhost:9093> | `make scenario-reset`, then `make scenario NAME=crashloop` |
-| C | `kubectl --context kube-triage-aws --namespace monitoring port-forward service/kube-prometheus-stack-alertmanager 9093:9093`, then <http://localhost:9093> | `kubectl --context kube-triage-aws delete namespace demo`, then create it again and apply the scenario, as [Path C](path-c-eks-bedrock.md#trigger-a-demo-incident) shows |
+| A | `make alertmanager`, then <http://localhost:9093> | `make scenario-reset`, which deletes the `demo` namespace, then `make scenario NAME=crashloop` |
+| C | `kubectl --context kube-triage-aws --namespace monitoring port-forward service/kube-prometheus-stack-alertmanager 9093:9093`, then <http://localhost:9093> | `kubectl --context kube-triage-aws delete namespace demo`, which deletes every scenario, then create the namespace again and apply the scenario, as [Path C](path-c-eks-bedrock.md#trigger-a-demo-incident) shows |
 | D | `kubectl --namespace monitoring port-forward service/alertmanager-operated 9093:9093`, then <http://localhost:9093> | Send [a test alert](existing-cluster.md#send-a-test-alert). If it never arrives, see [Alertmanager does not route alerts to the agent](#alertmanager-does-not-route-alerts-to-the-agent). |
 
 In Path B, alerts never arrive on their own, because Alertmanager in the cluster cannot reach the server on your machine. Send them with `make send-test-alert POD="$POD"`, as [Path B](path-b-kind-bedrock.md#send-a-test-alert) shows. A second test alert for the same pod within the cooldown returns `duplicate`. Apply the scenario again with `make scenario-reset` and `make scenario NAME=crashloop`, which creates a pod with a new name.

@@ -22,9 +22,9 @@ Each entry records one decision in a short architecture decision record: the con
 
 **Context.** Logs, events, and container specs can contain passwords, tokens, and connection strings. Hosted models are external services, and even a local model should not see more than it needs.
 
-**Decision.** Every tool output passes through the redactor and is then truncated before it can reach a model. The redactor removes private keys, JSON Web Tokens, bearer tokens, cloud and provider keys, Slack webhook URLs, passwords in URLs, and the values of keys that name a secret. Container specs list environment variables by name and source only, so their values are never collected. Every string of the report and every log message is redacted again.
+**Decision.** Tool results pass through the redactor and are limited in size before they reach a model. Container logs are shortened to their most recent lines before they are redacted. The redactor removes private keys, JSON Web Tokens, bearer tokens, cloud and provider keys, Slack webhook URLs, passwords in URLs, and the values of keys that name a secret. Container specs list environment variables by name and source only, so their values are never collected. Every string of the report and every log message is redacted again.
 
-**Consequences.** A secret in a known format is removed from a log line before it reaches the model, the report, or the log of the agent. The rules are regular expressions, so they can miss a secret in an unusual format or remove a harmless value, as [security.md](security.md#redaction-and-its-limits) describes. `Redactor.extend` adds rules for formats specific to an organisation.
+**Consequences.** A complete secret in a known format is removed from a log line before it reaches the model, the report, or the log of the agent. The rules are regular expressions, so they can miss a secret in an unusual format or one whose beginning was cut off, and they can remove a harmless value, as [security.md](security.md#redaction-and-its-limits) describes. `Redactor.extend` adds rules for formats specific to an organisation.
 
 ## Bounded iterations
 

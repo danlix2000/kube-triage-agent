@@ -388,12 +388,15 @@ Each command prints one line: the rule group, the scrape pool of the ServiceMoni
 
 ### Uninstall
 
+> [!WARNING]
+> These commands act on the current context of kubectl and do not ask for confirmation. Check it with `kubectl config current-context` first. Deleting the `kube-triage` namespace removes everything in it, including its Secrets and objects that this guide did not create.
+
 ```sh
 helm uninstall kube-triage-agent --namespace kube-triage --wait
 kubectl delete namespace kube-triage
 ```
 
-Helm prints `release "kube-triage-agent" uninstalled` and removes the PrometheusRule and the AlertmanagerConfig as well. For Bedrock, also remove the association, the role, and the policy:
+Helm prints `release "kube-triage-agent" uninstalled` and removes the PrometheusRule and the AlertmanagerConfig as well. For Bedrock, also remove the association, the role, and the policy, unless another workload uses them. `CLUSTER_NAME`, `REGION`, and `ACCOUNT_ID` must be set in this terminal, as [Amazon Bedrock on an existing EKS cluster](#amazon-bedrock-on-an-existing-eks-cluster) shows:
 
 ```sh
 ASSOCIATION_ID=$(aws eks list-pod-identity-associations --region "$REGION" --cluster-name "$CLUSTER_NAME" \
@@ -485,7 +488,7 @@ kubectl --namespace kube-triage-test create deployment crash-test --image=busybo
   sh -c 'echo "fatal: required environment variable DATABASE_URL is not set" && exit 1'
 ```
 
-kubectl prints `namespace/kube-triage-test created` and `deployment.apps/crash-test created`. After `prometheusRule.for.crashLooping`, 5 minutes by default, plus up to a minute for the evaluation, `ContainerCrashLooping` fires, and the agent investigates it. The report names the missing `DATABASE_URL` variable. Remove the workload with:
+kubectl prints `namespace/kube-triage-test created` and `deployment.apps/crash-test created`. After `prometheusRule.for.crashLooping`, 5 minutes by default, plus up to a minute for the evaluation, `ContainerCrashLooping` fires, and the agent investigates it. The report names the missing `DATABASE_URL` variable. Then delete the workload with its namespace:
 
 ```sh
 kubectl delete namespace kube-triage-test

@@ -198,19 +198,19 @@ The Terraform configuration in [deploy/aws/terraform](../deploy/aws/terraform), 
 | Node group | One managed node group of two Spot nodes with 2 vCPUs and 4 GiB each, six instance types to choose from, encrypted 20 GiB gp3 root volumes, and IMDSv2 only |
 | IAM | The role of the agent, its Bedrock policy, and the Pod Identity association with the service account of the agent |
 | ECR | The repository `kube-triage-agent` with scan on push, immutable tags, and a lifecycle policy that keeps the last 10 images |
-| AWS Budgets | A monthly budget for the whole account that emails `budget_email` when the actual spend exceeds `budget_limit_usd`, created only when `budget_email` is set |
+| AWS Budgets | An optional monthly budget with an email alert, created only when `budget_email` is set |
 
 Every resource carries the tags `Project=kube-triage-agent`, `Environment=demo`, `ManagedBy=terraform`, and `Repository=github.com/danlix2000/kube-triage-agent`, plus any tags in the `tags` variable. The nodes run in private subnets without public addresses, every Service is of type `ClusterIP`, and no load balancer is created.
 
 ### Trade-offs
 
-These choices keep the cost low for a demo cluster. Change them for a cluster that has to stay up.
+These choices suit a demo cluster. Change them for a cluster that has to stay available.
 
-- **One NAT gateway.** A NAT gateway per zone would add the charge of a second gateway. With one gateway, the nodes in the other zone lose outbound access while the zone of the gateway is down, which stops image pulls and calls to Bedrock.
-- **Spot nodes.** Spot instances cost less than on-demand instances, but AWS can reclaim them with two minutes of notice. The node group then starts a replacement. Prometheus keeps its data in an `emptyDir` volume and loses it with the node, and the agent forgets which alerts it has already investigated.
+- **One NAT gateway.** The nodes in the other zone lose outbound access while the zone of the gateway is down, which stops image pulls and calls to Bedrock.
+- **Spot nodes.** AWS can reclaim Spot instances with two minutes of notice. The node group then starts a replacement. Prometheus keeps its data in an `emptyDir` volume and loses it with the node, and the agent forgets which alerts it has already investigated.
 - **Public API endpoint.** The endpoint is public so that you need no VPN, but it answers only the CIDR blocks in `allowed_cidrs`.
 - **Control plane logs.** Only the audit and authenticator logs are enabled, for 7 days. The audit log shows that the agent only reads.
-- **Kubernetes version.** The [EKS version calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html) lists when the standard support of version 1.37 ends. With the `STANDARD` support policy, EKS then upgrades the cluster to the next version instead of moving it to extended support, which costs more.
+- **Kubernetes version.** The [EKS version calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html) lists when the standard support of version 1.37 ends. With the `STANDARD` support policy, EKS then upgrades the cluster to the next version instead of moving it to extended support.
 
 ### Terraform state in Amazon S3
 
