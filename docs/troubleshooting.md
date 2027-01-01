@@ -35,7 +35,7 @@ On Linux, a kind cluster with several nodes can exceed the default inotify limit
 sudo sysctl --write fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
 ```
 
-The change lasts until the next reboot. To keep it, add both settings to a file in `/etc/sysctl.d/`. Then run `make clean` and `make up` again.
+The change lasts until the next reboot. To keep it, add both settings to a file in `/etc/sysctl.d/`. Then run `make clean`, which deletes the cluster, and `make up` again.
 
 ### make prereqs reports that the Docker daemon is not reachable
 
@@ -130,12 +130,14 @@ In Paths A, C, and D, Alertmanager sends the alerts to the agent. Work through t
 - **No alert arrives.** Check that the alert fires in Alertmanager, as the table below shows. Only alerts with the label `triage: enabled` reach the agent. The demo rules of Paths A and C fire after one minute, so the first alert arrives about two minutes after a scenario starts. The rules of the chart in Path D wait 2 to 15 minutes, as [Production tuning](existing-cluster.md#production-tuning) lists.
 - **The alert arrives as a duplicate.** The log shows `Alert skipped as a duplicate within the cooldown`. The agent investigated an alert with the same fingerprint within the last 30 minutes. Start a new incident, which creates a new pod and a new fingerprint, or lower the cooldown as [notifications.md](notifications.md#repeated-alerts-deduplication-and-cooldown) shows for each path.
 - **The alert was sent before the agent ran.** Alertmanager sends an alert that keeps firing again only after its repeat interval, an hour by default. When the agent was deployed or restarted after the alert fired, start a new incident.
+- **The queue is full.** The log shows `Alert dropped because the investigation queue is full`, because 100 alerts already wait. Alertmanager sends an alert that still fires again when its group changes or after its repeat interval. With a hosted model, raise `KUBE_TRIAGE_MAX_CONCURRENT_INVESTIGATIONS`, as [configuration.md](configuration.md#webhook-server) describes.
 - **The investigation started but has not finished.** A local model on a CPU can take ten minutes or more. The report appears without further action.
+- **The agent restarted during the investigation.** Running investigations and queued alerts are lost with the pod, as [architecture.md](architecture.md#failure-handling) describes. Start a new incident, or wait until Alertmanager sends the alert again.
 
 | Path | Check the alert in Alertmanager | Start a new incident |
 | --- | --- | --- |
-| A | `make alertmanager`, then <http://localhost:9093> | `make scenario-reset`, then `make scenario NAME=crashloop` |
-| C | `kubectl --context kube-triage-aws --namespace monitoring port-forward service/kube-prometheus-stack-alertmanager 9093:9093`, then <http://localhost:9093> | `kubectl --context kube-triage-aws delete namespace demo`, then create it again and apply the scenario, as [Path C](path-c-eks-bedrock.md#trigger-a-demo-incident) shows |
+| A | `make alertmanager`, then <http://localhost:9093> | `make scenario-reset`, which deletes the `demo` namespace, then `make scenario NAME=crashloop` |
+| C | `kubectl --context kube-triage-aws --namespace monitoring port-forward service/kube-prometheus-stack-alertmanager 9093:9093`, then <http://localhost:9093> | `kubectl --context kube-triage-aws delete namespace demo`, which deletes every scenario, then create the namespace again and apply the scenario, as [Path C](path-c-eks-bedrock.md#trigger-a-demo-incident) shows |
 | D | `kubectl --namespace monitoring port-forward service/alertmanager-operated 9093:9093`, then <http://localhost:9093> | Send [a test alert](existing-cluster.md#send-a-test-alert). If it never arrives, see [Alertmanager does not route alerts to the agent](#alertmanager-does-not-route-alerts-to-the-agent). |
 
 In Path B, alerts never arrive on their own, because Alertmanager in the cluster cannot reach the server on your machine. Send them with `make send-test-alert POD="$POD"`, as [Path B](path-b-kind-bedrock.md#send-a-test-alert) shows. A second test alert for the same pod within the cooldown returns `duplicate`. Apply the scenario again with `make scenario-reset` and `make scenario NAME=crashloop`, which creates a pod with a new name.
@@ -216,7 +218,7 @@ The log shows `Notification failed` with `Slack answered with status <code>: <re
 | `no_service` (404) | The webhook was removed, or the URL is incomplete. Create a new webhook. |
 | `channel_not_found` (404) or `channel_is_archived` (410) | The channel was deleted or archived. Create a new webhook for another channel. |
 
-After creating a new webhook, replace the Secret and restart the agent, as [Change or remove the webhook](notifications.md#change-or-remove-the-webhook) shows.
+After creating a new webhook, replace the Secret and restart the agent, as [Change or remove the webhook](notifications.md#change-or-remove-the-webhook) shows. The agent does not send the failed report again. It remains in the log when the console notifier is enabled, as [Delivery failures](notifications.md#delivery-failures) describes.
 
 ### The agent cannot reach Slack
 

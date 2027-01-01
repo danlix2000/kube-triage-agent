@@ -12,7 +12,7 @@ The Deployment sets `LOG_LEVEL` and `PAYMENT_PROVIDER` but not `DATABASE_URL`, w
 
 ## Fix
 
-Add `DATABASE_URL` to the container environment.
+Add `DATABASE_URL` to the container environment. A connection string usually contains a password, so reference a Kubernetes Secret with `secretKeyRef` instead of a plaintext value.
 
 ## Expected result
 

@@ -38,8 +38,8 @@ settings:
 Create the app from the manifest and install it:
 
 1. Open <https://api.slack.com/apps> and sign in to your workspace.
-2. Choose **Create New App**, then **Paste a manifest**. Slack changes the layout of this dialog from time to time. If the labels differ, choose any option that creates an app from a manifest, such as **From a manifest**. The manifest works with each of them.
-3. Pick your workspace, paste the manifest, choosing YAML if the dialog asks for a format, review the summary, and choose **Create**.
+2. Choose **Create New App**, then **Paste a manifest**. Slack changes the layout of this page from time to time. If the labels differ, choose any option that creates an app from a manifest, such as **From a manifest**. The manifest works with each of them.
+3. Pick your workspace, paste the manifest, choosing YAML if Slack asks for a format, review the summary, and choose **Create**.
 4. Install the app to the workspace, with **Install App** in the menu on the left or the install button on the page of the app. Because of the `incoming-webhook` scope, Slack asks where the app should post. Select the dedicated channel and choose **Allow**.
 5. Installing creates the first webhook for that channel automatically. Open **Incoming Webhooks** under **Features** in the menu on the left, and copy the URL from the **Webhook URL** column. It has the form `https://hooks.slack.com/services/T.../B.../...`.
 
@@ -63,7 +63,7 @@ curl --silent --header 'Content-Type: application/json' \
 
 Slack answers `ok`, and the message appears in the channel. Run the commands of your path in the same terminal, where `SLACK_WEBHOOK_URL` is set, and from the root of the repository.
 
-In a cluster, the agent reads `SLACK_WEBHOOK_URL` from a Kubernetes Secret, and the Helm chart never takes the URL as a value. Every key of the Secret becomes an environment variable of the agent, so the key must be exactly `SLACK_WEBHOOK_URL`. The agent never reads Secrets through the Kubernetes API: the kubelet injects the value into the container when the pod starts. The commands below pass the URL through standard input, so it does not appear in the process list.
+In a cluster, the agent reads `SLACK_WEBHOOK_URL` from a Kubernetes Secret, and the Helm chart has no value for the URL. Every key of the Secret becomes an environment variable of the agent, so the key must be exactly `SLACK_WEBHOOK_URL`. The agent never reads Secrets through the Kubernetes API: the kubelet injects the value into the container when the pod starts. The commands below pass the URL through standard input, so it does not appear in the process list.
 
 ## Path A: the agent in the kind cluster
 
@@ -96,7 +96,7 @@ kubectl --context kind-kube-triage --namespace kube-triage logs deployment/kube-
 
 The line contains `"notifiers": ["console", "slack"]`. `make deploy` and `make up` install the release with their own values and reset these two, so run the `helm upgrade` command again after either of them.
 
-The upgrade started a new pod, which has not seen any alert. Alertmanager sends an alert that is already firing again only after an hour, so start a new incident, which creates a new pod and a new alert:
+The upgrade started a new pod, which has not seen any alert. Alertmanager sends an alert that is already firing again only after an hour, so start a new incident, which creates a new pod and a new alert. `make scenario-reset` deletes the `demo` namespace with every scenario in it:
 
 ```sh
 make scenario-reset
@@ -104,7 +104,7 @@ make scenario NAME=crashloop
 make logs
 ```
 
-About two minutes later, the agent logs `Alert queued for investigation`. When the investigation finishes, it logs `Notification sent` with `"notifier": "slack"`, and the report appears in the channel. With a local model on a CPU without a GPU, the investigation takes about 10 minutes.
+About two minutes later, the agent logs `Alert queued for investigation`. When the investigation finishes, it logs `Notification sent` with `"notifier": "slack"`, and the report appears in the channel. With a local model on a CPU without a GPU, the investigation can take more than 10 minutes.
 
 ## Path B: the server on your machine
 
@@ -158,7 +158,7 @@ kubectl --context kube-triage-aws --namespace kube-triage logs deployment/kube-t
 
 The line contains `"notifiers": ["console", "slack"]`. `make aws-up` installs the release with its own values and resets these two, so run the `helm upgrade` command again after it.
 
-Start a new incident, so that a new alert fires for the new pod of the agent:
+Start a new incident, so that a new alert fires for the new pod of the agent. The first command deletes the `demo` namespace with every scenario in it:
 
 ```sh
 kubectl --context kube-triage-aws delete namespace demo --ignore-not-found
@@ -242,20 +242,30 @@ Stop the server with Ctrl+C, load the new URL into the same terminal, and start 
 
 ## What the Slack message contains
 
-This is the same on every path. Each report becomes one message with a colored bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and gray for anything else, including `not provided`. The message contains:
+This section describes the format. The repository contains no recorded Slack message, and the [recorded reports](validation.md#recorded-reports) are console output.
+
+The format is the same on every path. Each report becomes one message with a coloured bar that shows the severity of the alert: red for `critical` and `error`, yellow for `warning`, blue for `info`, and grey for anything else, including `not provided`. The message contains:
 
 | Part | Content |
 | --- | --- |
-| Header | `Triage: <alert name> on <namespace>/<pod>` |
+| Header | `Triage: <alert name> on <namespace>/<pod>`, or another object, such as `Job demo/invoice-export` |
 | Fields | Severity, root cause category, confidence, and the container when the alert is about a pod and names one |
 | Summary | What is failing and why, in one or two sentences |
 | Probable root cause | The most probable root cause |
 | Key evidence | Each fact with the evidence section it came from, such as `pod_logs` |
 | Remediation steps | Numbered steps that fix the root cause |
-| Suggested commands | kubectl commands in a code block, marked as not executed by the agent |
+| Suggested commands | The commands in a code block, without their descriptions, marked as not executed by the agent |
 | Footer | Whether the model or the evidence fallback wrote the report, the model, the prompt version, the duration, the fingerprint of the alert, and the investigation ID |
 
-Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-limits) describes.
+Slack notifications on phones and in the sidebar show the first line, `Triage report: <alert name> on <namespace>/<pod>. <summary>`. All text is escaped, so content from logs or from the model cannot mention users or channels, and long sections are shortened to the limits of Slack. Every string in the report is also redacted before it is sent, as [architecture.md](architecture.md#redaction-and-evidence-size-limits) describes. Redaction recognises known secret formats only, so limit who can read the channel.
+
+## Delivery failures
+
+The `slack` notifier sends each report once, with a timeout of 10 seconds. Only the HTTP status `200` counts as delivered. When the delivery fails, the agent logs `Notification failed` with the reason and continues:
+
+- **No second attempt.** The agent does not send the report again. The alert still counts as investigated, so it is skipped as a duplicate until the cooldown ends.
+- **Keep the console notifier.** With `console,slack`, the report remains in the log of the agent. With `slack` alone, a report whose delivery fails is lost.
+- **Watch the log.** No metric counts failed deliveries, so search the log for `Notification failed`.
 
 ## Repeated alerts: deduplication and cooldown
 
@@ -271,7 +281,7 @@ Together, an incident that keeps firing produces one Slack message when it start
 | --- | --- |
 | The same alert arrives again within the cooldown | Skipped, no message |
 | The same alert arrives after the cooldown | Investigated again, a new message |
-| A crash loop replaces the pod, so the `pod` label changes | A new fingerprint, so a new investigation and a new message |
+| A new pod replaces the failing one, for example after a rollout, so the `pod` label changes | A new fingerprint, so a new investigation and a new message |
 | The agent restarts | The fingerprints are forgotten, because they live in memory. The next alert is investigated. |
 | An alert resolves | Logged and skipped, no message |
 

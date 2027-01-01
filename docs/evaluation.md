@@ -4,7 +4,7 @@
 
 The [chaos scenarios](#chaos-scenarios) break a healthy app while it runs, with [Chaos Mesh](https://chaos-mesh.org) experiments, instead of deploying it broken. They are closer to real incidents, and they need Chaos Mesh in the cluster.
 
-[Results](#results) shows the measured accuracy of a local and a hosted model on every scenario, and the weaknesses that the results reveal.
+[Results](#results) shows the measured results of a local and a hosted model on every scenario, and the weaknesses that they reveal. [validation.md](validation.md) separates these preserved results from the simulated tests in CI and from the setups that the maintainer confirmed.
 
 ## What is measured
 
@@ -57,7 +57,7 @@ The agent stays read-only during the evaluation. Only the harness changes the cl
 - **Key facts are text matches.** A report can name every key fact and still draw the wrong conclusion, and a correct report that paraphrases a fact, such as `24 MiB` for `24Mi`, fails. Read `probable_root_cause` in `runs.jsonl` before you trust a difference between models.
 - **Short facts match inside longer words.** The fact `max` also matches `maximum` and `maxed`.
 - **Few scenarios.** With 14 scenarios, one scenario changes the accuracy by about 7 percentage points. Use `--runs 3` or more, and compare models on the same scenarios.
-- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. The chaos scenarios add a second workload and alerts on both, but real incidents have more noise and more symptoms, so the accuracy here is an upper bound.
+- **Simple failures.** Each scenario has one cause in an otherwise quiet namespace. The chaos scenarios add a second workload and alerts on both, but real incidents have more noise and more symptoms. The accuracy on these scenarios does not predict the accuracy on real incidents.
 - **The scenario keeps running.** Restart counts and back-off delays grow while the models investigate, so later runs see slightly different evidence than earlier runs.
 - **Timing depends on the machine.** Durations include the time that the cluster takes to answer the tools. For Ollama, the first run of a model after another model includes the time to load it, which the 90th percentile shows.
 - **Manual alerts.** The evaluation builds each alert itself, as `kube-triage investigate` does, so the alert carries the summary of a manual investigation instead of the annotations of the alert rule, and no severity.
@@ -66,13 +66,16 @@ The agent stays read-only during the evaluation. Only the harness changes the cl
 
 The evaluation needs the kind cluster from `make cluster`. It does not need the monitoring stack or the agent in the cluster. `hpa-maxed` needs metrics-server, which `make metrics-server` installs, and the chaos scenarios need Chaos Mesh, which `make chaos-install` installs. Without Chaos Mesh, the runs of each chaos scenario end as errors that name `make chaos-install`. Install every optional provider package with `make install`.
 
+> [!WARNING]
+> The evaluation creates and deletes namespaces with the permissions of your kubeconfig. It does not check that the selected cluster is a test cluster, and it does not ask for confirmation. `make eval` selects the context `kind-kube-triage`, unless `ARGS` contains another `--context`. `kube-triage eval` without `--context` uses `KUBE_TRIAGE_KUBE_CONTEXT` or, when this variable is empty, the current context. After `make aws-up`, the current context is the EKS cluster.
+
 `make eval` runs `kube-triage eval` on the kind cluster and passes `ARGS` to it:
 
 ```sh
 make eval ARGS="--model fake --scenario crashloop --scenario job-failure"
 ```
 
-To evaluate on another test cluster, run the command itself with its context:
+To evaluate on another test cluster, run the command itself and always pass the context of that cluster:
 
 ```sh
 uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
@@ -87,11 +90,11 @@ uv run kube-triage eval --context YOUR_TEST_CONTEXT --model fake
 | `--prices` | `eval-prices.yaml` when it exists | The [prices file](#cost) |
 | `--wait-timeout` | `300` | Seconds to wait until the failure of a scenario is visible, and until the demo app of a chaos scenario is healthy |
 | `--scenarios-dir` | `scenarios` | The directory with the scenario folders |
-| `--context` | `KUBE_TRIAGE_KUBE_CONTEXT`, or the current context | The kubeconfig context. `make eval` sets `kind-kube-triage`. |
+| `--context` | `KUBE_TRIAGE_KUBE_CONTEXT`, or the current context | The kubeconfig context. `make eval` sets `kind-kube-triage`, which a `--context` in `ARGS` overrides. |
 | `--prometheus-url` | `KUBE_TRIAGE_PROMETHEUS_URL` | Prometheus for the metrics evidence. Without it, the agent investigates without metrics. |
 | `--verbose`, `-v` | Off | Log the progress of the agent |
 
-The `LLM_` variables other than the provider and the model, such as `LLM_BASE_URL`, `LLM_REGION`, and `LLM_TIMEOUT_SECONDS`, apply to every model of a run. Leave `LLM_BASE_URL` empty when you compare Ollama with a hosted provider. The agent reads them from the environment and from `.env`, as [Configuration](../README.md#configuration) describes.
+The `LLM_` variables other than the provider and the model, such as `LLM_BASE_URL`, `LLM_REGION`, and `LLM_TIMEOUT_SECONDS`, apply to every model of a run. Leave `LLM_BASE_URL` empty when you compare Ollama with a hosted provider. The agent reads them from the environment and from `.env`, as [configuration.md](configuration.md) describes.
 
 ### Fake provider
 
@@ -194,10 +197,13 @@ The [chaos scenarios](../scenarios/README.md#chaos-scenarios) in `scenarios/chao
 ```sh
 make chaos-install
 make eval ARGS="--model fake --scenario backend-partition --scenario memory-stress --scenario container-kill"
-make chaos-uninstall
 ```
 
-`make chaos-uninstall` first deletes every Chaos Mesh experiment in the cluster while the controller still runs, so that it removes the faults it injected, then removes the release, the custom resource definitions, which Helm keeps, and the `chaos-mesh` namespace.
+`make chaos-uninstall` removes Chaos Mesh from the kind cluster without asking for confirmation. It first deletes **every** Chaos Mesh experiment in the cluster while the controller still runs, so that the controller removes the faults it injected. It then removes the release, the custom resource definitions, which Helm keeps, and the `chaos-mesh` namespace:
+
+```sh
+make chaos-uninstall
+```
 
 ### How a chaos run works
 
@@ -212,6 +218,7 @@ make chaos-uninstall
 
 Chaos Mesh needs a privileged daemon on every node, so install it only in a test cluster, such as the kind cluster of this repository. The setup limits what it can reach:
 
+- **Cluster.** `make chaos-install` and `make chaos-uninstall` work only on the kind cluster of this repository. The harness itself runs in any context that you select, as [Run the evaluation](#run-the-evaluation) warns.
 - **Namespaces.** With the namespace filter, Chaos Mesh injects faults only into pods of namespaces with the annotation `chaos-mesh.org/inject=enabled`. Only the `chaos-demo` namespace of the demo app and the `eval-` namespaces of chaos scenarios carry it. `make chaos-install` refuses to install while `kube-system`, `monitoring`, `kube-triage`, or `chaos-mesh` carries it.
 - **Selectors.** The experiments select pods by label only. Without a namespace in the selector, Chaos Mesh selects pods in the namespace of the experiment, which is the namespace of the scenario. The harness refuses any experiment that sets `namespaces`, `pods`, or `remoteCluster`, and it accepts only the kinds NetworkChaos, PodChaos, StressChaos, and Workflow. `make test` checks that no experiment names a protected namespace.
 - **Duration.** Every experiment ends by itself after at most 10 minutes, through its `duration` or the `deadline` of its workflow, also when nobody removes it.
@@ -220,7 +227,7 @@ Chaos Mesh needs a privileged daemon on every node, so install it only in a test
 
 ### Requirements of the chaos scenarios
 
-The memory stress needs cgroup v2, where the kubelet kills every process of a container that reaches its memory limit, so the container ends with `OOMKilled`. Docker Desktop and current Linux distributions use cgroup v2, which `docker info --format '{{.CgroupVersion}}'` shows as `2`. The network partition needs the `ip_set` kernel modules of the machine that runs Docker. The scenarios were verified with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux.
+The memory stress needs cgroup v2, where the kubelet kills every process of a container that reaches its memory limit, so the container ends with `OOMKilled`. Docker Desktop and current Linux distributions use cgroup v2, which `docker info --format '{{.CgroupVersion}}'` shows as `2`. The network partition needs the `ip_set` kernel modules of the machine that runs Docker. The maintainer verified the scenarios with kind 0.33.0, Kubernetes 1.37, containerd 2.3, and Chaos Mesh 2.8.9 on Linux.
 
 ## Read the results
 
@@ -251,7 +258,7 @@ The fields of each line in `runs.jsonl`:
 | --- | --- |
 | `started_at`, `scenario`, `namespace`, `alert`, `model`, `run` | Which run this is |
 | `status`, `error` | `scored`, or `error` with the reason |
-| `target` | The pod or the labeled object that the alert named |
+| `target` | The pod or the labelled object that the alert named |
 | `acceptable_categories`, `key_facts` | The expected result |
 | `reported_category`, `confidence` | What the report said |
 | `category_correct`, `root_cause_correct`, `missing_facts` | The score |
@@ -260,13 +267,13 @@ The fields of each line in `runs.jsonl`:
 | `iterations`, `tool_calls`, `stop_reason`, `prompt_version`, `agent_errors` | How the investigation ran |
 | `summary`, `probable_root_cause` | The text that the root cause score is based on |
 
-A `stop_reason` of `max_iterations` or `time_limit` means that the model wanted more turns or more time than the agent allows. `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` raise those limits, as [Configuration](../README.md#configuration) lists.
+A `stop_reason` of `max_iterations` or `time_limit` means that the model wanted more turns or more time than the agent allows. `KUBE_TRIAGE_AGENT_MAX_ITERATIONS` and `KUBE_TRIAGE_AGENT_TIMEOUT_SECONDS` raise those limits, as [configuration.md](configuration.md#investigation-limits) lists.
 
 The CI workflow [E2E](../.github/workflows/e2e.yml) runs `make eval` with the `fake` provider for `crashloop` and `job-failure` on a kind cluster, and adds `summary.md` to the summary of the job. It checks that the harness works end to end, not the quality of a model.
 
 ## Results
 
-The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
+The results below come from two evaluations of all 14 scenarios, one with a small local model on a laptop CPU and one with a hosted model. They are reported as measured. The scores come from `summary.md` of each evaluation, and the notes on wrong results come from the `summary` and `probable_root_cause` that each run recorded in `runs.jsonl`. Both files of each evaluation are preserved in [evaluation/results/v0.2.0](evaluation/results/v0.2.0/), in one folder per model.
 
 ### Methodology
 
@@ -281,7 +288,7 @@ The results below come from two evaluations of all 14 scenarios, one with a smal
 | Results | [ollama-qwen3-4b-instruct](evaluation/results/v0.2.0/ollama-qwen3-4b-instruct/) | [bedrock-claude-haiku-4-5](evaluation/results/v0.2.0/bedrock-claude-haiku-4-5/) |
 
 - **Scenarios.** Both evaluations ran every scenario: the 11 scenarios in `scenarios/` and the 3 chaos scenarios.
-- **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilization in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
+- **No metrics evidence.** Neither evaluation had a Prometheus URL, so the agent investigated without metrics evidence. It gathered every other kind of evidence as usual. The CPU utilisation in `hpa-maxed` is part of the status of the autoscaler, which metrics-server fills, so it was still available.
 - **Separate evaluations.** Each model ran in an evaluation of its own, so the two models did not investigate the same running scenarios, and details such as restart counts differ between them.
 - **One run of the local model.** With one run per scenario, the results of `qwen3:4b-instruct` say nothing about its consistency, and a single scenario changes its accuracy by about 7 percentage points.
 - **No cost.** No prices file was used, so the results show tokens but no cost.
@@ -341,7 +348,7 @@ A correct score can also hide a weak conclusion. Haiku run 1 of `no-endpoints` s
 
 The results show these systematic weaknesses of the agent with prompt version `v2` and without metrics evidence:
 
-- **A neighboring category.** A model can describe the cause correctly and still choose the category next to the right one. `qwen3:4b-instruct` chose `missing_config` instead of `invalid_config` in `bad-config`, where the value is present but invalid, and Haiku chose `missing_config` instead of `storage` in 2 of 3 runs of `pvc-pending`. The root cause was correct in all of these runs, so the category is the weaker part of these reports.
+- **A neighbouring category.** A model can describe the cause correctly and still choose the category next to the right one. `qwen3:4b-instruct` chose `missing_config` instead of `invalid_config` in `bad-config`, where the value is present but invalid, and Haiku chose `missing_config` instead of `storage` in 2 of 3 runs of `pvc-pending`. The root cause was correct in all of these runs, so the category is the weaker part of these reports.
 - **The cause instead of the failure type.** `job_failure` names a type of failure, while most other categories name a cause. Given a Job whose logs show why it failed, `qwen3:4b-instruct` chose the cause category `invalid_config`, although the Job rejected its input data, not its configuration. Haiku chose `job_failure` in all 3 runs.
 - **Blaming the probe.** A failing readiness probe is not always a probe problem. In `backend-partition`, the probe of the frontend calls a healthy backend and times out because of the network partition. Both models chose `probe_misconfiguration` there, `qwen3:4b-instruct` in its only run and Haiku in 1 of 3 runs. In these reports, the models treated the failing probe as the fault instead of asking why it fails.
 - **A specific category instead of `unknown`.** When the evidence does not show the cause, the correct category is `unknown`. In `container-kill`, Haiku reported exit code 137 correctly in every run, and still chose `oom` with high confidence every time, although the container was not OOMKilled. Confidence does not mark these mistakes: 11 of the 12 runs with a wrong category reported high confidence, as did all 44 runs with a correct category. The one low confidence was the `unknown` of `qwen3:4b-instruct` in `hpa-maxed`, where the evidence did show the cause.

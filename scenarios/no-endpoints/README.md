@@ -4,7 +4,7 @@ The `pricing-api` Service has no endpoints because its selector matches no pod, 
 
 ## What breaks
 
-The `pricing-api` Service selects pods labeled `app.kubernetes.io/name: pricing-api`, but the Deployment behind it was renamed to `pricing-service` and labels its pods `app.kubernetes.io/name: pricing-service`. The `pricing-service` pod runs and is Ready, but the Service matches no pod, so it has no endpoints and every connection to it is refused. `checkout-web` logs `error: cannot reach the pricing API at http://pricing-api/healthz: wget: can't connect to remote host (...): Connection refused`, and its readiness probe, which makes the same call, fails.
+The `pricing-api` Service selects pods labelled `app.kubernetes.io/name: pricing-api`, but the Deployment behind it was renamed to `pricing-service` and labels its pods `app.kubernetes.io/name: pricing-service`. The `pricing-service` pod runs and is Ready, but the Service matches no pod, so it has no endpoints and every connection to it is refused. `checkout-web` logs `error: cannot reach the pricing API at http://pricing-api/healthz: wget: can't connect to remote host (...): Connection refused`, and its readiness probe, which makes the same call, fails.
 
 ## Why
 

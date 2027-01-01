@@ -36,12 +36,17 @@ Chaos Mesh must be installed with `make chaos-install`. The evaluation runs the 
 make eval ARGS="--model fake --scenario memory-stress"
 ```
 
-To watch the alert fire, run it by hand in the `chaos-demo` namespace, and remove it afterwards:
+To watch the alert fire, run it by hand in the `chaos-demo` namespace:
 
 ```sh
 kubectl --context kind-kube-triage apply -f scenarios/chaos/demo-app.yaml
 kubectl --context kind-kube-triage --namespace chaos-demo wait deployment --all --for=condition=Available --timeout=3m
 kubectl --context kind-kube-triage apply -f scenarios/chaos/memory-stress/experiment.yaml
+```
+
+Remove it afterwards. These commands delete the experiment and the `chaos-demo` namespace with the demo app:
+
+```sh
 kubectl --context kind-kube-triage delete -f scenarios/chaos/memory-stress/experiment.yaml --wait=true
 kubectl --context kind-kube-triage delete namespace chaos-demo --wait=true
 ```

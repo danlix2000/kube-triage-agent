@@ -1,8 +1,9 @@
 # Path C: Amazon EKS with Amazon Bedrock
 
-This guide deploys the agent to Amazon EKS, where it uses Claude on Amazon Bedrock. Terraform creates the cluster, and a single command deploys the monitoring stack and the agent. The agent receives temporary AWS credentials from EKS Pod Identity, so no access keys exist anywhere.
+This guide deploys the agent to Amazon EKS, where it uses Claude on Amazon Bedrock. Terraform creates the cluster, and a single command deploys the monitoring stack and the agent. The agent receives temporary AWS credentials from EKS Pod Identity, so no AWS access keys are stored in the cluster.
 
-The deployment creates real AWS resources that cost about USD 0.20 per hour while they exist. Run `make aws-down` when you are done.
+> [!WARNING]
+> This guide creates billable AWS resources: an EKS cluster, two EC2 nodes with their volumes, a NAT gateway with a public IPv4 address, a KMS key, control plane logs, and container images. They exist until you remove them, whether or not the agent investigates an alert. Amazon Bedrock usage is billable as well. [Teardown](#teardown) describes the removal.
 
 Values that you must replace are written in capitals, such as `YOUR_PUBLIC_IP`. The text next to each one explains how to find it.
 
@@ -12,42 +13,11 @@ Values that you must replace are written in capitals, such as `YOUR_PUBLIC_IP`. 
 - The kube-prometheus-stack and the demo alert rules, as in the local paths.
 - The agent, calling Claude Haiku 4.5 on Bedrock through the US inference profile. Its IAM role may invoke only that one model, and only the service account of the agent can assume it.
 - The full automatic flow: a demo scenario breaks a workload, Prometheus detects it, Alertmanager sends the alert, and the agent writes its report to its log within about two minutes. [notifications.md](notifications.md#path-c-the-agent-on-eks) adds Slack.
-- No public load balancer. You reach Prometheus, Alertmanager, and Grafana through `kubectl port-forward`, and the Kubernetes API answers only your IP address.
+- No public load balancer. You reach Prometheus, Alertmanager, and Grafana through `kubectl port-forward`, and the public endpoint of the Kubernetes API accepts only the networks in `allowed_cidrs`.
 
-```mermaid
-flowchart LR
-    you["Your machine<br/>make, kubectl, helm, docker"]
+![Amazon EKS and Amazon Bedrock deployment: Terraform creates a VPC with private nodes, an EKS cluster, an ECR repository, and an IAM role, the agent receives temporary credentials through EKS Pod Identity and calls one Bedrock model through a NAT gateway](images/aws-deployment.png)
 
-    subgraph aws["AWS account and region"]
-        api["EKS API endpoint<br/>reachable from allowed_cidrs only"]
-        ecr["ECR repository"]
-        bedrock["Amazon Bedrock<br/>Claude through an inference profile"]
-
-        subgraph vpc["VPC, two zones"]
-            nat["NAT gateway<br/>in a public subnet"]
-            subgraph nodes["Spot node group in private subnets"]
-                prom["Prometheus"]
-                am["Alertmanager"]
-                agent["kube-triage-agent"]
-                pia["EKS Pod Identity Agent"]
-                demo["Scenario workloads"]
-            end
-        end
-    end
-
-    you -->|"kubectl, helm"| api
-    you -->|"docker push"| ecr
-    demo -.->|"pod status"| prom
-    prom -->|"firing alerts"| am
-    am -->|"webhook"| agent
-    agent -->|"get, list, watch"| api
-    agent -->|"temporary credentials"| pia
-    agent -->|"InvokeModel"| nat
-    nat --> bedrock
-    nat -->|"image pulls"| ecr
-```
-
-**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-c-bedrock-on-eks-through-terraform) for the Bedrock setup and the Terraform permissions, [notifications.md](notifications.md#path-c-the-agent-on-eks) for Slack, [the README](../README.md#change-a-setting-on-each-path) for the settings, [deployment.md](deployment.md#path-c-the-eks-cluster) for the Helm chart, the webhook token, and the AWS infrastructure, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
+**Shared guides:** [prerequisites.md](prerequisites.md) for the tools, [llm-providers.md](llm-providers.md#path-c-bedrock-on-eks-through-terraform) for the Bedrock setup and the Terraform permissions, [notifications.md](notifications.md#path-c-the-agent-on-eks) for Slack, [configuration.md](configuration.md#path-c) for the settings, [deployment.md](deployment.md#path-c-the-eks-cluster) for the Helm chart, the webhook token, and the AWS infrastructure, and [troubleshooting.md](troubleshooting.md#by-path) for problems.
 
 ## Prerequisites
 
@@ -62,31 +32,11 @@ flowchart LR
 
 You also need:
 
-- An AWS account on a paid plan, preferably a sandbox account that holds nothing else.
+- An AWS account on a paid plan, preferably a sandbox account that holds nothing else. The make targets print the account of your credentials but do not compare it with an expected account.
 - An identity that may create the resources, signed in with `aws configure sso`. [Permissions to run Terraform](llm-providers.md#permissions-to-run-terraform) lists what it needs, and [AWS credentials](llm-providers.md#aws-credentials) shows how to sign in.
 - Bedrock access to Claude Haiku 4.5, set up once per account as [Enable model access](llm-providers.md#enable-model-access) describes.
 
-Docker builds the image for `linux/amd64`. On an Apple silicon Mac, Docker Desktop builds it through emulation, which takes a few minutes longer.
-
-## Estimated cost
-
-The estimate is for `us-east-1` with the defaults. Prices change, and Spot prices change every hour, so confirm them on the [EKS](https://aws.amazon.com/eks/pricing/), [VPC](https://aws.amazon.com/vpc/pricing/), [EC2 Spot](https://aws.amazon.com/ec2/spot/pricing/), and [EBS](https://aws.amazon.com/ebs/pricing/) pricing pages.
-
-| Item | Price | USD per hour |
-| --- | --- | --- |
-| EKS control plane in standard support | USD 0.10 per hour | 0.100 |
-| NAT gateway | USD 0.045 per hour, plus USD 0.045 per GB processed | 0.045 |
-| Public IPv4 address of the NAT gateway | USD 0.005 per hour | 0.005 |
-| Two Spot nodes with 2 vCPUs and 4 GiB | about USD 0.0125 to 0.028 per node and hour | 0.025 to 0.056 |
-| Two 20 GiB gp3 volumes | USD 0.08 per GB and month | 0.004 |
-| KMS key of the cluster | USD 1 per month | 0.001 |
-| CloudWatch Logs for the audit log | USD 0.50 per GB ingested | about 0.01 |
-| ECR storage | USD 0.10 per GB and month, about 0.2 GB per image | below 0.001 |
-| **Total** | | **about 0.20** |
-
-That is about USD 5 per day if the cluster keeps running. The first deployment also pulls 1 to 2 GB of images through the NAT gateway, which costs less than USD 0.10.
-
-Bedrock charges per token on top, at the prices on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/): a measured investigation costs about USD 0.01 to 0.02 with the default model. Running the five container scenarios, from `crashloop` to `readiness-failure`, in a two hour session costs about USD 0.40 for the infrastructure and less than USD 0.10 for Bedrock.
+Docker builds the image for `linux/amd64`. On an Apple silicon Mac, Docker Desktop builds it through emulation, which is slower.
 
 ## Commands
 
@@ -147,7 +97,7 @@ It prints an address such as `198.51.100.7`. Open `deploy/aws/terraform/terrafor
 allowed_cidrs = ["YOUR_PUBLIC_IP/32"]
 ```
 
-To receive an email when the monthly spend of the account exceeds `budget_limit_usd`, also set `budget_email` to your address. Behind a VPN or a corporate proxy, use the address that `curl https://checkip.amazonaws.com` prints while you are connected.
+Behind a VPN or a corporate proxy, use the address that `curl https://checkip.amazonaws.com` prints while you are connected. These variables are available:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -160,8 +110,8 @@ To receive an email when the monthly spend of the account exceeds `budget_limit_
 | `node_count` | `2` | Number of nodes |
 | `bedrock_model_id` | `anthropic.claude-haiku-4-5-20251001-v1:0` | Model that the agent may invoke |
 | `bedrock_inference_profile_id` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Inference profile that the agent calls. It must end with `bedrock_model_id`. |
-| `budget_email` | empty | Email address of the budget alert. Empty creates no budget. |
-| `budget_limit_usd` | `50` | Monthly spend of the account above which the alert is sent |
+| `budget_email` | empty | Email address for the alert of an optional AWS budget. Empty creates no budget. |
+| `budget_limit_usd` | `50` | Monthly limit of this budget for the whole account, in USD |
 | `ecr_repository_name` | `kube-triage-agent` | Name of the ECR repository |
 | `vpc_cidr` | `10.40.0.0/16` | CIDR block of the VPC |
 | `environment`, `tags` | `demo`, none | Tags on every resource |
@@ -174,15 +124,15 @@ To use another model, follow [Path C: switch models](llm-providers.md#path-c-swi
 make aws-up
 ```
 
-`make aws-up` takes about 20 to 30 minutes and prints these stages in order:
+`make aws-up` prints these stages in order:
 
 | Stage | What you should see |
 | --- | --- |
-| Prerequisites | The same output as `make aws-prereqs` |
+| Prerequisites | The same output as `make aws-prereqs`. Check that the account is the one that you want to use. |
 | Terraform init | `Terraform has been successfully initialized!` |
-| Terraform plan | The plan, ending with `Plan: 65 to add, 0 to change, 0 to destroy.`, or 66 with a budget, and the question `Do you want to perform these actions?`. Type `yes` and press Enter. |
-| Terraform apply | About 15 minutes of progress, ending with `Apply complete!` and the outputs `agent_role_arn`, `bedrock_model`, `cluster_name`, `ecr_repository_url`, `kubernetes_version`, `region`, and `update_kubeconfig_command` |
-| Kubeconfig | `Added new context kube-triage-aws to` your kubeconfig file, then both nodes `Ready`, with their instance types and the capacity type `SPOT` |
+| Terraform plan | The plan, ending with `Plan: 65 to add, 0 to change, 0 to destroy.`, or 66 when `budget_email` is set, and the question `Do you want to perform these actions?`. Type `yes` and press Enter. |
+| Terraform apply | The progress of each resource, ending with `Apply complete!` and the outputs `agent_role_arn`, `bedrock_model`, `cluster_name`, `ecr_repository_url`, `kubernetes_version`, `region`, and `update_kubeconfig_command` |
+| Kubeconfig | `Added new context kube-triage-aws to` your kubeconfig file, which also makes it the current context, then both nodes `Ready`, with their instance types and the capacity type `SPOT` |
 | Image | `Login Succeeded` from the ECR login, the Docker build, and the push of a tag made of the version, the git revision, and the build time |
 | Monitoring | The kube-prometheus-stack installation, `Applying the demo alert rules.`, and the pods of the `monitoring` namespace, all `Running` |
 | Agent | The agent pod `Running` with `READY` `1/1`, and `The agent receives AWS credentials from EKS Pod Identity.` |
@@ -222,7 +172,7 @@ kubectl --context kube-triage-aws auth can-i get secrets --all-namespaces \
 
 The first command shows two nodes with `CAPACITYTYPE` `SPOT`, the second the agent pod `Running`, and the third one association for the `kube-triage-agent` service account. The last command prints `no`, because the agent cannot read Secrets.
 
-Run the other scenarios with their manifests, such as `kubectl --context kube-triage-aws apply -f scenarios/oomkilled/manifest.yaml`. The [Demo scenarios](../README.md#demo-scenarios) table lists them. The agent investigates each alert once within the deduplication cooldown of 30 minutes.
+Run the other scenarios with their manifests, such as `kubectl --context kube-triage-aws apply -f scenarios/oomkilled/manifest.yaml`. [scenarios/README.md](../scenarios/README.md) lists them. The agent investigates each alert once within the deduplication cooldown of 30 minutes.
 
 Open the user interfaces through port-forwards, each in its own terminal:
 
@@ -241,13 +191,30 @@ kubectl --context kube-triage-aws --namespace monitoring get secret kube-prometh
 
 ## Teardown
 
+> [!WARNING]
+> `make aws-down` uninstalls **every** Helm release in the cluster, including releases that this guide did not install, and deletes the `demo` namespace. Both happen before Terraform asks for the only confirmation, and declining it does not restore them. Run the target only when you want to remove the whole environment.
+
+Check these points first:
+
+- **Releases.** The target always uses the context `kube-triage-aws`. `helm list --kube-context kube-triage-aws --all-namespaces` shows what it will uninstall.
+- **AWS account.** The target prints the account of your credentials but does not compare it with the account of the deployment. Sign in with the identity that ran `make aws-up`.
+- **Terraform state.** Terraform cannot destroy the resources without its state, `deploy/aws/terraform/terraform.tfstate`, which git ignores. Keep that file until the teardown has finished. It records the account ID and the settings of every resource, so do not share it. [deployment.md](deployment.md#terraform-state-in-amazon-s3) shows how to keep the state in S3 instead.
+
+Then remove the environment:
+
 ```sh
 make aws-down
 ```
 
-`make aws-down` checks the tools and the credentials, uninstalls every Helm release in the cluster, and deletes the `demo` namespace, so that nothing that Kubernetes created in AWS blocks the deletion of the VPC. It then runs `terraform destroy`, which prints a plan that destroys every resource and asks for `yes`. The destruction takes about 10 to 15 minutes and ends with `Destroy complete!`. The script then removes the `kube-triage-aws` context from your kubeconfig and reminds you to check the billing console. If the cluster is unreachable, for example because your IP address changed, `make aws-down` skips the Kubernetes cleanup and still destroys everything with Terraform.
+The target checks the tools and the credentials. It then removes the Helm releases and the `demo` namespace, so that nothing that Kubernetes created in AWS blocks the deletion of the VPC. Finally, it runs `terraform destroy`, which prints a plan that destroys every resource in the Terraform state and asks for `yes`. The destruction ends with `Destroy complete!`, and the script removes the `kube-triage-aws` context from your kubeconfig. If the cluster is unreachable, for example because your IP address changed, the target skips the Kubernetes cleanup and continues with Terraform.
 
-AWS reports costs with a delay of up to a day, so check the [Billing and Cost Management console](https://console.aws.amazon.com/costmanagement/home) the next day. List anything that still carries the project tag:
+**When a Helm release or the `demo` namespace cannot be removed, the target stops before Terraform runs.** The billable AWS resources then remain. Fix the cause and run `make aws-down` again, or destroy the resources directly. This command asks for `yes` after it prints its plan:
+
+```sh
+terraform -chdir=deploy/aws/terraform destroy
+```
+
+Confirm that no resource remains. This command lists everything that still carries the project tag. Replace the region if you changed it:
 
 ```sh
 aws resourcegroupstaggingapi get-resources --region us-east-1 \
@@ -256,8 +223,6 @@ aws resourcegroupstaggingapi get-resources --region us-east-1 \
 ```
 
 It prints an empty list, apart from the KMS key, which stays in the `PendingDeletion` state for 7 days before AWS deletes it. Deleted resources can appear in this list for a short while.
-
-Terraform keeps its state in `deploy/aws/terraform/terraform.tfstate`, which git ignores. Keep that file until `make aws-down` has finished, because Terraform cannot destroy the resources without it. [deployment.md](deployment.md#terraform-state-in-amazon-s3) shows how to keep the state in S3 instead.
 
 ## Common errors
 
@@ -270,3 +235,4 @@ Terraform keeps its state in `deploy/aws/terraform/terraform.tfstate`, which git
 | The report shows `ValidationException` with `on-demand throughput isn't supported` | The agent calls the model ID instead of an inference profile. Set `bedrock_inference_profile_id` and run `make aws-up` again. [Details](llm-providers.md#regions-and-inference-profiles) |
 | `make aws-up` warns that the agent pod has no EKS Pod Identity credentials | Restart the agent pod. [Details](troubleshooting.md#the-agent-pod-has-no-eks-pod-identity-credentials) |
 | No `Alert queued for investigation` line appears | Check the alert in Alertmanager through the port-forward. [Details](troubleshooting.md#no-report-appears) |
+| `make aws-down` stops while it uninstalls a Helm release | Terraform has not run, so the AWS resources remain. Fix the cause and run it again, as [Teardown](#teardown) describes. |
